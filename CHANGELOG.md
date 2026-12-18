@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.2
+
+- Run the full debug and release test suites on GitHub's Apple silicon runners. Build the app separately with the macOS 27.3 SDK or newer and check that the executable and bundle agree on the minimum OS.
+- Test per-app Accessibility decisions without querying the host's live permissions. Cover changes in grants and ensure invalid process IDs and the switcher itself never trigger a lookup.
+- Verify the app's ad hoc signature on every macOS CI run. The installed app still requires macOS 27.3 or later.
+
 ## 1.4.1
 
 - Look up visible windows by ID during history ordering, then verify the process and window identities. Keep the full matching rules for ambiguous or minimized documents.

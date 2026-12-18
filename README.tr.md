@@ -113,7 +113,7 @@ Seçim ve arama davranışı için [Deck](crates/core/deck.rs), görünür pence
 
 ## Derleme ve doğrulama
 
-1.4.1 sürümü Rust 1.100.1, edition 2024 ve macOS SDK 27.3 ile denendi. `.cargo/config.toml` derleyicide `target-cpu=native` kullanır. Çıktıyı başka işlemciler için yeniden derleyin.
+1.4.2 sürümü Rust 1.100.1, edition 2024 ve macOS SDK 27.3 ile denendi. GitHub Actions, hata ayıklama ve sürüm testlerinin tamamını çalıştırır. Uygulamanın minimum macOS sürümünü ve paket imzasını ayrıca doğrular. `.cargo/config.toml` derleyicide `target-cpu=native` kullanır. Çıktıyı başka işlemciler için yeniden derleyin.
 
 ```sh
 cargo fmt --all --check
