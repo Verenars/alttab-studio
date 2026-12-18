@@ -1,0 +1,32 @@
+[package]
+name = "alttab-macos"
+description = "macOS catalog, permissions, focus, shortcuts and window operations"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+alttab-core.workspace = true
+objc2.workspace = true
+block2.workspace = true
+dispatch2.workspace = true
+objc2-app-kit.workspace = true
+objc2-foundation = { workspace = true, features = [
+    "NSDictionary", "NSNotification", "NSOperation", "NSUserDefaults", "NSError", "block2",
+] }
+objc2-core-graphics = { workspace = true, features = ["CGWindow", "CGGeometry"] }
+objc2-core-foundation = { workspace = true, features = ["CFArray", "CFDictionary", "CFNumber", "CFString", "CFCGTypes"] }
+objc2-application-services = { workspace = true, features = ["std", "HIServices", "AXUIElement", "AXError", "AXValue", "libc"] }
+objc2-screen-capture-kit = { workspace = true, features = [
+    "std", "block2", "SCStream", "SCShareableContent", "SCScreenshotManager",
+    "objc2-core-graphics", "objc2-core-foundation",
+] }
+objc2-service-management = { workspace = true, features = ["std", "objc2", "objc2-foundation", "SMAppService"] }

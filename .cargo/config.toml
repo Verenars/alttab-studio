@@ -1,0 +1,11 @@
+[target.aarch64-apple-darwin]
+rustflags = ["-C", "target-cpu=native"]
+
+[env]
+MACOSX_DEPLOYMENT_TARGET = "27.3"
+
+[alias]
+studio = "run --locked --package alttab-studio"
+bench-core = "run --locked --release --package alttab-tools --bin ats-bench"
+app-icon = "run --locked --release --package alttab-tools --bin ats-icon"
+app-package = "run --locked --package alttab-tools --bin ats-package"

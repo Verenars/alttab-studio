@@ -1,0 +1,53 @@
+# Cargo output and local app bundles
+/target/
+/dist/
+*.app/
+*.dmg
+*.pkg
+*.dSYM/
+*.zip
+*.tar.gz
+*.profraw
+*.profdata
+*.trace/
+*.xcarchive/
+
+# Signing materials, credentials and local overrides
+*.p12
+*.pfx
+*.p8
+*.cer
+*.crt
+*.key
+*.pem
+*.keychain*
+*.mobileprovision
+*.provisionprofile
+.env
+.env.*
+!.env.example
+.cargo/credentials
+.cargo/credentials.toml
+*.local.toml
+
+# Editor, Finder and diagnostic files
+.DS_Store
+._*
+.idea/
+.vscode/
+*.swp
+*.log
+*.crash
+*.ips
+
+# Keep historical one-machine lab reports on disk. The published results
+# and their selected CSV samples live alongside the public user guide.
+/docs/*.html
+/docs/*.csv
+/docs/acilis-*.md
+/docs/siralama-*.md
+/docs/mimari-*.md
+/docs/performans.md
+!/docs/siralama-1.4.1.csv
+!/docs/panel-1.4.1.csv
+!/docs/baslangic-1.4.1.csv

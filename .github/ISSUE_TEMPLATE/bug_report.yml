@@ -1,0 +1,37 @@
+name: Bug report
+description: Report unexpected behavior in AltTab Studio.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use names like **Window A** and **Window B**. Omit real window titles, file paths, usernames, screenshots of private content and raw logs.
+
+  - type: input
+    id: versions
+    attributes:
+      label: AltTab Studio and macOS versions
+      description: Mention whether you used the installed app or a local build.
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: Include the starting window, the keys you held and when you released them.
+      placeholder: |
+        1. Focus Window A with Window B minimized.
+        2. Hold Option and press Tab once.
+        3. Release Option while Window B is selected.
+
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What happened and what did you expect?
+      description: For intermittent issues, mention how often it happens and whether it occurs only on the first switch.
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Relevant settings or measurements
+      description: |
+        If relevant, mention display count, grouping, compact mode, previews or permission status.
+        For a local build, `cargo studio --release -- --diagnose` measures window listing time. Share only the `window_list_us` line.

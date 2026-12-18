@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest a change to how AltTab Studio works.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use fictional window names. Leave out document titles, local paths, raw logs and screenshots of private content.
+
+  - type: textarea
+    id: task
+    attributes:
+      label: What are you trying to do?
+      description: Describe a switching task and the part that slows you down or gets in the way.
+
+  - type: textarea
+    id: behavior
+    attributes:
+      label: How should AltTab Studio respond?
+      description: Walk through one example. For a shortcut, say what should happen when you press and release the keys.
+
+  - type: textarea
+    id: context
+    attributes:
+      label: When would this help most?
+      description: Mention any relevant settings or situations, such as multiple displays, grouped windows or switching without previews.

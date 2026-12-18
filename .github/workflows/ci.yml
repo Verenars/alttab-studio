@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTDOCFLAGS: -D warnings
+
+jobs:
+  core:
+    name: Portable core and tools
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy --no-self-update
+          rustup default stable
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --all-targets -p alttab-core -p alttab-tools -- -D warnings
+      - run: cargo test --locked -p alttab-core -p alttab-tools
+      - run: cargo doc --locked --no-deps -p alttab-core
+
+  macos:
+    name: macOS workspace
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy --no-self-update
+          rustup default stable
+      - run: cargo check --workspace --locked --all-targets
+      - run: cargo clippy --workspace --locked --all-targets -- -D warnings
+      - run: cargo doc --workspace --locked --no-deps
+      - name: Check native test and packaging prerequisites
+        id: host
+        shell: bash
+        run: |
+          os=$(sw_vers -productVersion)
+          sdk=$(xcrun --sdk macosx --show-sdk-version)
+          minimum=$(plutil -extract LSMinimumSystemVersion raw assets/Info.plist)
+          meets_minimum() {
+            awk -v version="$1" -v minimum="$minimum" 'BEGIN {
+              split(version, v, "[.]")
+              split(minimum, m, "[.]")
+              for (i = 1; i <= 3; ++i) {
+                if (v[i]+0 != m[i]+0) exit (v[i]+0 < m[i]+0)
+              }
+            }'
+          }
+          if [[ "$(uname -m)" == arm64 ]] && meets_minimum "$os" && meets_minimum "$sdk"; then
+            echo 'native=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'native=false' >> "$GITHUB_OUTPUT"
+            echo "::notice::Native tests and packaging skipped on macOS $os with SDK $sdk. They require Apple silicon and macOS/SDK $minimum or later."
+            echo "Skipped native tests and packaging. macOS $os / SDK $sdk / $(uname -m)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Run the full test suite
+        if: steps.host.outputs.native == 'true'
+        run: |
+          cargo test --workspace --locked
+          cargo test --workspace --locked --release
+      - name: Build and verify the local app
+        if: steps.host.outputs.native == 'true'
+        env:
+          ALT_TAB_SIGN_IDENTITY: '-'
+        run: |
+          cargo app-package
+          plutil -lint "dist/AltTab Studio.app/Contents/Info.plist"
+          codesign --verify --strict --verbose=2 "dist/AltTab Studio.app"
