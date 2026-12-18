@@ -36,14 +36,14 @@ impl Policy {
     pub(super) fn needs_apps(&self) -> bool {
         !self.same_app
             && !self.current_screen
-            && (self.hidden || self.minimized || (self.windowless && !self.group))
+            && (self.hidden || self.minimized || (self.windowless && self.scope != Scope::None))
     }
 
     fn include_placeholder(&self, hidden: bool, restricted: bool) -> bool {
         if hidden {
             self.hidden
         } else {
-            self.minimized || (self.windowless && !self.group && !restricted)
+            self.minimized || (self.windowless && self.scope != Scope::None && !restricted)
         }
     }
 }

@@ -1,20 +1,24 @@
 //! Merge one application's asynchronous accessibility results into a live deck.
 use super::Session;
 use alttab_core::{Entry, History, Window};
-use alttab_macos::accessibility::AxWindow;
-use objc2_app_kit::{NSRunningApplication, NSWorkspace};
-use std::collections::{HashMap, HashSet};
+use alttab_macos::{accessibility::AxWindow, catalog};
+use objc2::MainThreadMarker;
+use objc2_app_kit::NSRunningApplication;
+use std::collections::{HashMap, HashSet, hash_map::Entry as Slot};
 
 impl Session {
     /// Read AX only for missing titles or explicit minimized-window support.
-    pub(crate) fn metadata_targets(&self) -> Vec<(i32, String)> {
-        if !self.can_manage() {
+    pub(crate) fn metadata_targets(&self, mtm: MainThreadMarker) -> Vec<(i32, String)> {
+        // Grouped cards need AX only to distinguish a minimized owner from
+        // a windowless one when the two filters have different values.
+        if !self.ax || (self.group && self.minimized == self.include_windowless) {
             return Vec::new();
         }
         let mut apps = HashMap::new();
         let mut placeholders = HashSet::new();
         for entry in self.deck.entries() {
-            if self.permits(entry.window.pid)
+            if (!self.group || entry.app_only())
+                && self.permits(entry.window.pid)
                 && !entry.hidden
                 && (entry.window.title.is_empty() || self.minimized)
             {
@@ -25,32 +29,44 @@ impl Session {
                     .or_insert_with(|| entry.window.app.clone());
             }
         }
-        if self.minimized && !self.same_app && self.filter.is_some() {
-            let processes = NSWorkspace::sharedWorkspace().runningApplications();
-            for i in 0..processes.count() {
-                let app = processes.objectAtIndex(i);
-                if !app.isHidden()
-                    && app.activationPolicy()
-                        == objc2_app_kit::NSApplicationActivationPolicy::Regular
-                    && let Some(name) = app.localizedName()
-                {
-                    apps.entry(app.processIdentifier())
-                        .or_insert_with(|| name.to_string());
-                }
+        if !self.group && self.minimized && !self.same_app && self.filter.is_some() {
+            // Only owners missing from this display need an extra lookup.
+            // AX bounds determine which of their minimized windows belong here.
+            for app in catalog::regular_apps(mtm) {
+                self.add_missing_owner(&mut apps, app.pid, || {
+                    if app.application.isHidden() {
+                        return None;
+                    }
+                    app.application.localizedName().map(|name| name.to_string())
+                });
             }
-        } else if self.minimized
-            && self.same_app
-            && let Some(name) =
+        } else if self.minimized && self.same_app {
+            self.add_missing_owner(&mut apps, self.front, || {
                 NSRunningApplication::runningApplicationWithProcessIdentifier(self.front)
                     .and_then(|a| a.localizedName())
-        {
-            apps.entry(self.front).or_insert_with(|| name.to_string());
+                    .map(|name| name.to_string())
+            });
         }
         let mut targets: Vec<_> = apps.into_iter().collect();
         // Query the highlighted app first, then the visible app placeholders.
         let selected = self.deck.current().map(|e| e.window.pid);
         targets.sort_by_key(|(pid, _)| (Some(*pid) != selected, !placeholders.contains(pid), *pid));
         targets
+    }
+
+    pub(super) fn add_missing_owner(
+        &self,
+        targets: &mut HashMap<i32, String>,
+        pid: i32,
+        lookup: impl FnOnce() -> Option<String>,
+    ) {
+        if pid > 0
+            && self.permits(pid)
+            && let Slot::Vacant(slot) = targets.entry(pid)
+            && let Some(name) = lookup()
+        {
+            slot.insert(name);
+        }
     }
 
     pub(crate) fn enrich(
@@ -60,6 +76,9 @@ impl Session {
         mut windows: Vec<AxWindow>,
         history: &History,
     ) -> bool {
+        if !self.permits(pid) {
+            return false;
+        }
         // Windowless is known only after a successful AX response. Keep
         // unsupported or unauthorized apps reachable through their Dock entry.
         let has_minimized = windows.iter().any(|w| w.minimized);
@@ -70,20 +89,27 @@ impl Session {
                 .iter()
                 .position(|entry| entry.window.pid == pid && entry.app_only())
         {
+            // Never let a late AX result redirect a user's explicit choice
+            // to the next app just before Option is released.
+            if self.navigated && self.deck.matches().get(self.deck.cursor()) == Some(&index) {
+                return false;
+            }
             self.deck.exclude(index);
             return true;
         }
+        // Grouped cards need only the filter verdict, never per-window rows.
+        if self.group {
+            return false;
+        }
         self.front_windows_known |= pid == self.front;
-        let advance_after_enrich = self.same_app
-            && !self.navigated
-            && !self.searching
-            && self.deck.query().is_empty()
-            && self.deck.matches().len() == 1
-            && self
-                .deck
-                .entries()
-                .first()
-                .is_some_and(|e| e.window.id != 0);
+        let automatic =
+            self.same_app && !self.navigated && !self.searching && self.deck.query().is_empty();
+        let advance_after_enrich = automatic
+            && match self.deck.entries() {
+                [] => self.reverse,
+                [only] => only.window.id != 0,
+                _ => false,
+            };
 
         let mut minimized = Vec::new();
         if self.minimized {

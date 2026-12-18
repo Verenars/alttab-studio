@@ -83,7 +83,7 @@ impl Controller {
         }
         self.render();
         if let Some(session) = &self.active {
-            render::load_metadata(session);
+            render::load_metadata(session, self.mtm);
         }
         if step != 0 {
             self.timer = Some(release_timer());
@@ -95,7 +95,7 @@ impl Controller {
         let Some(session) = self.active.take() else {
             return;
         };
-        advance_generation();
+        let finished = advance_generation();
         if let Some(timer) = self.timer.take() {
             timer.invalidate();
         }
@@ -112,6 +112,9 @@ impl Controller {
         }
         if let Some(action) = action {
             self.commit(&session, action);
+        }
+        if self.icons.needs_refresh() {
+            render::refresh_icons(finished);
         }
     }
 }

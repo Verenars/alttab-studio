@@ -33,7 +33,10 @@ impl Controller {
         if key == Key::Hide {
             app_actions::toggle_hidden(self.mtm, &app);
         } else {
-            app_actions::request_quit(self.mtm, &app, &name, key == Key::ForceQuit);
+            let mtm = self.mtm;
+            super::after_update(move || {
+                app_actions::request_quit(mtm, &app, &name, key == Key::ForceQuit);
+            });
         }
     }
 
@@ -86,38 +89,42 @@ impl Controller {
     }
 
     pub(super) fn commit(&mut self, session: &Session, action: Action) {
+        if action == Action::Raise
+            && let Some(pid) = session.pending_minimized()
+        {
+            self.resolve_minimized(
+                pid,
+                session.deck.current().cloned(),
+                session.reverse_minimized(),
+            );
+            return;
+        }
         let Some(entry) = session.deck.current() else {
             return;
         };
         let manage = session.can_manage() && !entry.hidden && session.permits(entry.window.pid);
-        if action == Action::Raise && manage && session.pending_minimized(entry) {
-            self.resolve_minimized(entry.clone(), session.reverse_minimized());
-            return;
-        }
         let exact = session.needs_exact_focus(entry.window.pid);
         self.perform(entry, action, manage, exact);
     }
 
     /// A rapid Option release may precede the first AX result. Resolve just
-    /// this application, off the main thread, before falling back to Dock reopen.
-    fn resolve_minimized(&self, placeholder: Entry, reverse: bool) {
+    /// this application off the main thread. Without a selected card, never
+    /// send a Dock reopen event on failure (it could create a new document).
+    fn resolve_minimized(&self, pid: i32, fallback: Option<Entry>, reverse: bool) {
         let requested = generation();
         self.actions.exec_async(move || {
             if requested != generation() {
                 return;
             }
-            let pid = placeholder.window.pid;
             let mut choices = Vec::new();
             if permissions::check_action(pid)
                 && let Ok(windows) = accessibility::windows(pid)
             {
+                let (name, screen) = fallback
+                    .as_ref()
+                    .map_or(("", 0), |entry| (entry.window.app.as_str(), entry.screen));
                 for window in windows.into_iter().filter(|w| w.minimized) {
-                    choices.push(minimized_entry(
-                        pid,
-                        &placeholder.window.app,
-                        window,
-                        placeholder.screen,
-                    ));
+                    choices.push(minimized_entry(pid, name, window, screen));
                 }
             }
             DispatchQueue::main().exec_async(move || {
@@ -130,9 +137,10 @@ impl Controller {
                         choices.last()
                     } else {
                         choices.first()
+                    };
+                    if let Some(entry) = entry.or(fallback.as_ref()) {
+                        app.perform(entry, Action::Raise, true, true);
                     }
-                    .unwrap_or(&placeholder);
-                    app.perform(entry, Action::Raise, true, true);
                 });
             });
         });
@@ -177,21 +185,29 @@ impl Controller {
         let trace = self.trace;
         let requested = generation();
         self.actions.exec_async(move || {
-            if action == Action::Raise && generation() != requested {
+            let current = move || generation() == requested;
+            if action == Action::Raise && !current() {
                 return;
             }
-            if let Err(message) =
-                accessibility::perform(w.pid, &w.title, w.bounds, minimized, action)
-            {
+            // Permissions may have changed while another request was running.
+            let result = if permissions::check_action(w.pid) {
+                accessibility::perform(&w, minimized, action, current)
+            } else {
+                Err("Bu uygulama için pencere denetimi izni gerekiyor.".into())
+            };
+            if let Err(message) = result {
                 eprintln!("AX {action:?} {message}");
                 if action != Action::Raise || minimized {
                     DispatchQueue::main().exec_async(move || {
-                        if let Some(mtm) = MainThreadMarker::new() {
+                        // A modal from a previous switch would steal key focus.
+                        if current()
+                            && let Some(mtm) = MainThreadMarker::new()
+                        {
                             dialogs::alert(mtm, "Pencere değiştirilemedi", &message);
                         }
                     });
                 }
-            } else if trace {
+            } else if trace && (action != Action::Raise || current()) {
                 eprintln!("AX {action:?} ok");
             }
         });

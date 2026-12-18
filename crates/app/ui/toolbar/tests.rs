@@ -10,6 +10,7 @@ fn row() -> Row {
         area: rect(210., 40., 214., 204.),
         can_quit: true,
         window: true,
+        shortcuts: Shortcuts::CommandOnly,
     }
 }
 
@@ -59,4 +60,50 @@ fn window_replacing_placeholder_is_a_different_target() {
         ..before
     };
     assert_ne!(before, after);
+}
+
+#[test]
+fn option_hints_follow_the_actual_action_keys() {
+    use crate::keys::{active_shortcut, interpret};
+    use objc2_app_kit::NSEventModifierFlags as Flags;
+
+    for (key, letter, command, flags) in [
+        (Key::Quit, "q", "⌘Q", Flags::Command),
+        (Key::Close, "w", "⌘W", Flags::Command),
+        (Key::Minimize, "m", "⌘M", Flags::Command),
+        (Key::FullScreen, "f", "⌃⌘F", Flags::Control | Flags::Command),
+    ] {
+        for holding in [false, true] {
+            for searching in [false, true] {
+                let hints = Shortcuts::for_session(holding, searching);
+                let hint = hints.hint(&key);
+                let action = active_shortcut(
+                    Key::Text(letter.into()),
+                    Flags::Option,
+                    holding,
+                    searching,
+                    false,
+                );
+                assert_eq!(hint.contains('⌥'), action == key);
+                assert_eq!(interpret(0, flags, letter, !searching, false, false), key);
+                if holding && !searching {
+                    assert_eq!(hint, format!("⌥{}  /  {command}", letter.to_uppercase()));
+                } else {
+                    assert_eq!(hint, command);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn starting_search_updates_the_same_hovered_row_without_retargeting() {
+    let mut held = row();
+    held.shortcuts = Shortcuts::for_session(true, false);
+    let mut searching = held;
+    searching.shortcuts = Shortcuts::for_session(true, true);
+    assert_ne!(held, searching);
+    assert_eq!(held.selection, searching.selection);
+    assert_eq!(held.frames(), searching.frames());
+    assert_eq!(searching.shortcuts, row().shortcuts);
 }

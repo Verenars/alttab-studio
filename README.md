@@ -73,11 +73,16 @@ The app registers specific shortcuts. It requests still images for the visible p
 | Arrow keys, Home, End, Page Up, Page Down | Navigate the list |
 | ⌥ S or ⌘ F | Start searching. ⌘ Delete clears the query and leaves search. |
 | 1–9 | Select a card on the current page in normal mode when search is off |
-| ⌥ W / ⌥ M / ⌥ F | Close / minimize or restore / toggle full screen |
-| ⌥ H / ⌥ Q | Hide or show / request normal app quit |
+| ⌘ W or ⌥ W | Close the selected window |
+| ⌘ M or ⌥ M | Minimize or restore the selected window |
+| ⌃ ⌘ F or ⌥ F | Toggle full screen |
+| ⌘ H or ⌥ H | Hide or show the selected app |
+| ⌘ Q or ⌥ Q | Request a normal app quit |
 | F1 or ⌘ / | Show shortcut help |
 
-Window actions apply only while the panel is open. When search is active, letter keys enter text. If another app owns ⌥ Tab, use **Geçiş panelini aç** in the menu bar. After resolving the conflict, select **⌥ Tab kullanılamıyor · Yeniden dene**.
+Window actions apply only while the panel is open. **Use the Command shortcuts when opening the panel from Finder or the menu bar, or while searching.** Option-letter shortcuts work only when you keep Option held after starting a switch with ⌥ Tab or ⌥ + grave accent and search is off.
+
+If another app owns ⌥ Tab, use **Geçiş panelini aç** in the menu bar. After resolving the conflict, select **⌥ Tab kullanılamıyor · Yeniden dene**.
 
 ## Development
 

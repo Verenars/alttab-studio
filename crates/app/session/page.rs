@@ -4,7 +4,7 @@ use crate::ui::{
     icons::Icons,
     layout::Grid,
     paint::{Card, Page},
-    toolbar::{Row, Selection},
+    toolbar::{Row, Selection, Shortcuts},
 };
 use objc2::rc::Retained;
 use objc2_app_kit::NSImage;
@@ -24,6 +24,10 @@ impl Session {
             selection: Selection::new(index, entry),
             area: self.grid.card(slot, range.len()),
             can_quit,
+            shortcuts: Shortcuts::for_session(
+                self.holding,
+                self.searching || !self.deck.query().is_empty(),
+            ),
             window: (!self.ax || self.can_manage()) && !entry.hidden && !entry.app_only(),
         })
     }

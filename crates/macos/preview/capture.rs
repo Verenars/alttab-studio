@@ -13,7 +13,7 @@ use objc2_screen_capture_kit::{
     SCStreamConfiguration, SCWindow,
 };
 
-use super::{Batch, Job, enqueue, finished, pump};
+use super::{Batch, Job, discovery_finished, finished, pump};
 
 // SCWindow describes a read-only snapshot of a WindowServer window.
 pub(super) struct Snapshot(Retained<SCWindow>);
@@ -28,6 +28,7 @@ pub(super) fn discover(batch: Batch, ids: Vec<u32>) {
     let callback = RcBlock::new(
         move |content: *mut SCShareableContent, error: *mut NSError| {
             if !error.is_null() || content.is_null() || !batch.current() {
+                discovery_finished(batch, Default::default());
                 return;
             }
             // SAFETY: The block receives a live, non-null SCShareableContent for
@@ -64,7 +65,7 @@ pub(super) fn discover(batch: Batch, ids: Vec<u32>) {
                 remaining -= 1;
             }
 
-            enqueue(batch, available.into_iter().flatten().collect());
+            discovery_finished(batch, available.into_iter().flatten().collect());
         },
     );
     // SAFETY: ScreenCaptureKit copies this escaping block, which owns its

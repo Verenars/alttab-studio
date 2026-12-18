@@ -114,7 +114,7 @@ fn refresh_items(menu: &NSMenu) {
         item.setState(isize::from(!compact && OptionKey::Previews.enabled()));
     }
     if let Some(item) = menu.itemWithTag(Command::Windowless as isize) {
-        item.setEnabled(ax && !OptionKey::GroupApps.enabled());
+        item.setEnabled(ax);
     }
     if let Some(item) = menu.itemWithTag(Command::Group as isize) {
         item.setEnabled(ax);

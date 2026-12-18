@@ -37,6 +37,8 @@ fn global_fallback_includes_minimized_apps_even_without_windowless_apps() {
     };
     assert!(empty_apps.needs_apps());
     empty_apps.group = true;
+    assert!(empty_apps.needs_apps());
+    empty_apps.scope = Scope::None;
     assert!(!empty_apps.needs_apps());
 }
 
@@ -53,6 +55,8 @@ fn uninspectable_minimized_apps_remain_reachable() {
     assert!(!policy.include_placeholder(false, true));
     assert!(policy.include_placeholder(false, false));
     policy.group = true;
+    assert!(policy.include_placeholder(false, false));
+    policy.scope = Scope::None;
     assert!(!policy.include_placeholder(false, false));
 }
 

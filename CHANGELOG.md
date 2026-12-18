@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Restore a minimized document on a quick same-app switch even when every document is in the Dock. Respect reverse order and preserve explicit selections when window information arrives late.
+- Apply the windowless and minimized filters to grouped apps. Choose the correct display at shared edges and show only shortcuts available in the current panel.
+- Recheck the target before changing a visible window. Discard stale focus operations and alerts, and allow AppKit callbacks while a dialog is open.
+- Coalesce preview discovery, keep useful captures when search narrows, and count outstanding screenshots across switches. Refresh verified cached icons after dismissal.
 - Observe changes to running apps, activation policies and process IDs. Reuse verified app icons while still checking windows and permissions on each switch.
 - Prepare six empty cards at startup. [Shortcut measurements](docs/performance.md#optiontab-after-142) show faster compact repeats and slower normal repeats.
 - Use ad hoc signing exclusively in the packaging tool. Local development identities are no longer selected through the environment.

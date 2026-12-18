@@ -120,7 +120,7 @@ impl Session {
             last_scroll: None,
             preview_enabled: !compact && Pref::Previews.enabled(),
             resolution,
-            minimized: !group && policy.minimized,
+            minimized: policy.minimized,
             screens: frames,
             filter,
             front,
@@ -143,8 +143,7 @@ impl Displays {
         let mouse = NSEvent::mouseLocation();
         opening.mark("mouse");
         let mut target = 0;
-        let mut visible = main;
-        let mut frames = Vec::new();
+        let mut frames = Vec::with_capacity(screens.count());
         for i in 0..screens.count() {
             let screen = screens.objectAtIndex(i);
             let frame = screen.frame();
@@ -155,14 +154,14 @@ impl Displays {
                 frame.size.height,
             );
             frames.push([x, main.size.height - y - h, w, h]);
-            if (x..x + w).contains(&mouse.x) && (y..y + h).contains(&mouse.y) {
+            if contains_pointer([x, y, w, h], mouse.x, mouse.y) {
                 target = i;
-                visible = screen.visibleFrame();
             }
         }
 
-        let resolution =
-            Resolution::for_display(screens.objectAtIndex(target).backingScaleFactor());
+        let selected = screens.objectAtIndex(target);
+        let visible = selected.visibleFrame();
+        let resolution = Resolution::for_display(selected.backingScaleFactor());
         opening.mark("frames");
         Ok(Self {
             frames,
@@ -170,5 +169,27 @@ impl Displays {
             visible,
             resolution,
         })
+    }
+}
+
+/// Unflipped AppKit screen coordinates include the top and left edges.
+fn contains_pointer([x, y, width, height]: [f64; 4], mx: f64, my: f64) -> bool {
+    (x..x + width).contains(&mx) && y < my && my <= y + height
+}
+
+#[cfg(test)]
+mod tests {
+    use super::contains_pointer;
+
+    #[test]
+    fn screen_boundaries_belong_to_exactly_one_display() {
+        let lower = [0., 0., 1512., 982.];
+        let upper = [0., 982., 1920., 1080.];
+        assert!(contains_pointer(lower, 100., 982.));
+        assert!(!contains_pointer(upper, 100., 982.));
+        assert!(contains_pointer(upper, 0., 982.5));
+        assert!(contains_pointer(upper, 100., 2062.));
+        assert!(!contains_pointer(lower, 1512., 50.));
+        assert!(contains_pointer([-1512., 0., 1512., 982.], -1., 982.));
     }
 }

@@ -32,6 +32,16 @@ pub(super) fn prepare_icons(mtm: MainThreadMarker) {
     }
 }
 
+/// Refresh after dismissal, one icon per main-queue turn. If another switch
+/// starts, the remaining entries stay marked until that panel closes.
+pub(super) fn refresh_icons(requested: u64) {
+    DispatchQueue::main().exec_async(move || {
+        if generation() == requested && update(|app| app.icons.refresh_one()) {
+            refresh_icons(requested);
+        }
+    });
+}
+
 impl Controller {
     pub(super) fn render(&mut self) {
         let Some(session) = &mut self.active else {
@@ -72,6 +82,12 @@ fn request_previews(session: &mut Session) {
         return;
     }
     session.previews.retain(|id, _| ids.contains(id));
+    // Narrowing a search doesn't make work for the surviving cards stale.
+    if !ids.is_empty() && ids.iter().all(|id| session.requested.contains(id)) {
+        preview::restrict(&ids);
+        session.requested = ids;
+        return;
+    }
     let needed = ids
         .iter()
         .filter(|id| !session.previews.contains_key(id))
@@ -118,8 +134,8 @@ fn preview_ready(generation: u64, id: u32, img: CFRetained<CGImage>) {
     });
 }
 
-pub(super) fn load_metadata(session: &Session) {
-    let targets = session.metadata_targets();
+pub(super) fn load_metadata(session: &Session, mtm: MainThreadMarker) {
+    let targets = session.metadata_targets(mtm);
     if targets.is_empty() {
         return;
     }

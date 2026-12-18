@@ -57,6 +57,7 @@ pub(crate) struct Row {
     pub(crate) area: NSRect,
     pub(crate) can_quit: bool,
     pub(crate) window: bool,
+    pub(crate) shortcuts: Shortcuts,
 }
 
 impl Row {
@@ -89,41 +90,61 @@ impl Row {
     }
 }
 
+/// Match the contexts in which keys::active_shortcut treats letters as actions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Shortcuts {
+    CommandOnly,
+    Held,
+}
+
+impl Shortcuts {
+    pub(crate) fn for_session(holding: bool, searching: bool) -> Self {
+        if holding && !searching {
+            Self::Held
+        } else {
+            Self::CommandOnly
+        }
+    }
+
+    fn hint(self, key: &Key) -> &'static str {
+        let (command, held) = match key {
+            Key::Quit => ("⌘Q", "⌥Q  /  ⌘Q"),
+            Key::Close => ("⌘W", "⌥W  /  ⌘W"),
+            Key::Minimize => ("⌘M", "⌥M  /  ⌘M"),
+            Key::FullScreen => ("⌃⌘F", "⌥F  /  ⌃⌘F"),
+            _ => return "",
+        };
+        match self {
+            Self::CommandOnly => command,
+            Self::Held => held,
+        }
+    }
+}
+
+fn title(key: &Key, minimized: bool) -> &'static str {
+    match key {
+        Key::Quit => "Uygulamadan çık",
+        Key::Close => "Pencereyi kapat",
+        Key::Minimize if minimized => "Pencereyi geri al",
+        Key::Minimize => "Pencereyi küçült",
+        Key::FullScreen => "Tam ekranı aç veya kapat",
+        _ => "",
+    }
+}
+
 fn configure(button: &NSButton, key: &Key, minimized: bool) {
-    let (symbol, title, shortcuts, color) = match key {
-        Key::Quit => (
-            "power.circle.fill",
-            "Uygulamadan çık",
-            "⌥Q  /  ⌘Q",
-            NSColor::systemPurpleColor(),
-        ),
-        Key::Close => (
-            "xmark.circle.fill",
-            "Pencereyi kapat",
-            "⌥W  /  ⌘W",
-            NSColor::systemRedColor(),
-        ),
-        Key::Minimize if minimized => (
-            "arrow.up.circle.fill",
-            "Pencereyi geri al",
-            "⌥M  /  ⌘M",
-            NSColor::systemYellowColor(),
-        ),
-        Key::Minimize => (
-            "minus.circle.fill",
-            "Pencereyi küçült",
-            "⌥M  /  ⌘M",
-            NSColor::systemYellowColor(),
-        ),
+    let (symbol, color) = match key {
+        Key::Quit => ("power.circle.fill", NSColor::systemPurpleColor()),
+        Key::Close => ("xmark.circle.fill", NSColor::systemRedColor()),
+        Key::Minimize if minimized => ("arrow.up.circle.fill", NSColor::systemYellowColor()),
+        Key::Minimize => ("minus.circle.fill", NSColor::systemYellowColor()),
         Key::FullScreen => (
             "arrow.up.left.and.arrow.down.right.circle.fill",
-            "Tam ekranı aç veya kapat",
-            "⌥F  /  ⌃⌘F",
             NSColor::systemGreenColor(),
         ),
         _ => return,
     };
-    let label = NSString::from_str(title);
+    let label = NSString::from_str(title(key, minimized));
     let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(
         &NSString::from_str(symbol),
         Some(&label),
@@ -134,9 +155,6 @@ fn configure(button: &NSButton, key: &Key, minimized: bool) {
         .configurationByApplyingConfiguration(
             &NSImageSymbolConfiguration::configurationWithPaletteColors(&colors),
         );
-    button.setToolTip(Some(&NSString::from_str(&format!(
-        "{title}    {shortcuts}"
-    ))));
     button.setSymbolConfiguration(Some(&config));
     button.setImage(image.as_deref());
 }
@@ -144,6 +162,7 @@ fn configure(button: &NSButton, key: &Key, minimized: bool) {
 pub(crate) struct Toolbar {
     buttons: [Retained<NSButton>; 4],
     restore_icon: bool,
+    hints: [Option<Shortcuts>; 4],
     // NSControl's target is weak.
     _target: Retained<Target>,
     pub(crate) row: Option<Row>,
@@ -179,6 +198,7 @@ impl Toolbar {
         Self {
             buttons,
             restore_icon: false,
+            hints: [None; 4],
             _target: target,
             row: None,
         }
@@ -198,9 +218,19 @@ impl Toolbar {
             if let (Some(row), Some(frames)) = (next, frames)
                 && visible
             {
-                if *key == Key::Minimize && self.restore_icon != row.selection.minimized {
+                let restore_changed =
+                    *key == Key::Minimize && self.restore_icon != row.selection.minimized;
+                if restore_changed {
                     self.restore_icon = row.selection.minimized;
                     configure(button, key, self.restore_icon);
+                }
+                if restore_changed || self.hints[i] != Some(row.shortcuts) {
+                    let title = title(key, row.selection.minimized);
+                    let shortcuts = row.shortcuts.hint(key);
+                    button.setToolTip(Some(&NSString::from_str(&format!(
+                        "{title}    {shortcuts}"
+                    ))));
+                    self.hints[i] = Some(row.shortcuts);
                 }
                 if !was_visible || old.is_none_or(|old| old.area != row.area) {
                     button.setFrame(frames[i]);

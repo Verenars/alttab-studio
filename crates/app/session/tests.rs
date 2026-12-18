@@ -1,5 +1,5 @@
 use super::*;
-use alttab_core::{History, Window};
+use alttab_core::{Entry, History, Window};
 use alttab_macos::accessibility::AxWindow;
 
 fn single_window() -> Session {
@@ -63,16 +63,34 @@ fn minimized(x: f64) -> AxWindow {
 }
 
 #[test]
+fn missing_owners_skip_known_and_restricted_processes_before_lookup() {
+    let mut session = single_window();
+    session.restricted.insert(14);
+    let mut targets = HashMap::from([(12, "Visible".to_owned())]);
+    let mut looked_up = Vec::new();
+    for pid in [12, 13, 14, -1, 13, 15] {
+        session.add_missing_owner(&mut targets, pid, || {
+            looked_up.push(pid);
+            (pid != 15).then(|| "Minimized".to_owned())
+        });
+    }
+    assert_eq!(looked_up, [13, 15]);
+    assert_eq!(targets.len(), 2);
+    assert_eq!(targets[&12], "Visible");
+    assert_eq!(targets[&13], "Minimized");
+}
+
+#[test]
 fn same_app_shortcut_can_switch_to_the_only_other_minimized_document() {
     let mut s = single_window();
-    assert!(s.pending_minimized(&s.deck.entries()[0]));
+    assert_eq!(s.pending_minimized(), Some(12));
     assert!(s.enrich(12, "Demo", vec![minimized(50.)], &History::default()));
     assert!(
         s.deck
             .current()
             .is_some_and(|entry| entry.minimized && entry.window.title == "B")
     );
-    assert!(!s.pending_minimized(&s.deck.entries()[0]));
+    assert_eq!(s.pending_minimized(), None);
 }
 
 #[test]
@@ -96,7 +114,7 @@ fn reverse_quick_switch_uses_the_last_minimized_document_without_reusing_a_visib
 fn delayed_metadata_never_moves_a_manual_selection() {
     let mut s = single_window();
     s.navigated = true;
-    assert!(!s.pending_minimized(&s.deck.entries()[0]));
+    assert_eq!(s.pending_minimized(), None);
     assert!(s.enrich(12, "Demo", vec![minimized(50.)], &History::default()));
     assert!(
         s.deck
@@ -109,7 +127,7 @@ fn delayed_metadata_never_moves_a_manual_selection() {
 fn display_filter_skips_minimized_documents_on_other_screens() {
     let mut s = single_window();
     s.filter = Some(0);
-    assert!(!s.pending_minimized(&s.deck.entries()[0]));
+    assert_eq!(s.pending_minimized(), None);
     assert!(!s.enrich(12, "Demo", vec![minimized(1260.)], &History::default()));
     assert_eq!(s.deck.matches(), vec![0]);
     assert!(s.needs_exact_focus(12));
@@ -128,4 +146,86 @@ fn windowless_filter_waits_for_ax_and_preserves_minimized_windows() {
     assert!(other.enrich(12, "Demo", Vec::new(), &History::default()));
     other.deck.filter("demo".into());
     assert!(other.deck.matches().is_empty());
+}
+
+#[test]
+fn all_minimized_switch_uses_the_front_owner_and_honors_direction() {
+    for reverse in [false, true] {
+        let mut s = single_window();
+        s.deck = Deck::new(Vec::new(), 12, if reverse { -2 } else { 2 });
+        s.reverse = reverse;
+        assert_eq!(s.pending_minimized(), Some(12));
+        let mut other = minimized(450.);
+        other.title = "C".into();
+        assert!(s.enrich(12, "Demo", vec![minimized(10.), other], &History::default()));
+        assert_eq!(
+            s.deck.current().map(|e| e.window.title.as_str()),
+            Some(if reverse { "C" } else { "B" })
+        );
+        assert_eq!(s.pending_minimized(), None);
+    }
+}
+
+#[test]
+fn empty_search_or_restricted_owner_cannot_trigger_a_dock_restore() {
+    let mut s = single_window();
+    s.deck = Deck::new(Vec::new(), 12, 2);
+    s.restricted.insert(12);
+    assert_eq!(s.pending_minimized(), None);
+    assert!(!s.enrich(12, "Demo", vec![minimized(10.)], &History::default()));
+    assert!(s.deck.matches().is_empty());
+    s.restricted.clear();
+    s.searching = true;
+    assert_eq!(s.pending_minimized(), None);
+    s.searching = false;
+    s.same_app = false;
+    assert_eq!(s.pending_minimized(), None);
+}
+
+#[test]
+fn a_delayed_filter_cannot_redirect_a_manual_choice_to_the_next_app() {
+    let mut s = session_with_id(0);
+    s.same_app = false;
+    s.include_windowless = false;
+    let mut next = s.deck.entries()[0].clone();
+    next.window.pid = 20;
+    next.window.id = 3;
+    s.deck = Deck::new(vec![s.deck.entries()[0].clone(), next], 0, 0);
+    s.navigated = true;
+    assert!(!s.enrich(12, "Demo", Vec::new(), &History::default()));
+    assert_eq!(s.deck.current().map(|e| e.window.pid), Some(12));
+    s.deck.advance(1);
+    assert!(s.enrich(12, "Demo", Vec::new(), &History::default()));
+    assert_eq!(s.deck.current().map(|e| e.window.pid), Some(20));
+}
+
+#[test]
+fn grouped_filters_distinguish_empty_apps_from_minimized_documents() {
+    for (include_empty, include_minimized, empty) in [
+        (false, true, true),
+        (false, true, false),
+        (true, false, true),
+        (true, false, false),
+    ] {
+        let mut s = session_with_id(0);
+        s.group = true;
+        s.same_app = false;
+        s.minimized = include_minimized;
+        s.include_windowless = include_empty;
+        let windows = if empty {
+            Vec::new()
+        } else {
+            vec![minimized(15.), minimized(460.)]
+        };
+        let keep = if empty {
+            include_empty
+        } else {
+            include_minimized
+        };
+        assert_eq!(s.enrich(12, "Demo", windows, &History::default()), !keep);
+        assert_eq!(s.deck.matches().len(), usize::from(keep));
+        assert_eq!(s.deck.entries().len(), 1);
+        assert!(s.deck.entries()[0].app_only());
+        assert_eq!(s.pending_minimized(), None);
+    }
 }

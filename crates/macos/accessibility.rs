@@ -112,7 +112,14 @@ mod tests {
 
     #[test]
     fn invalid_pid_is_rejected_before_messaging() {
+        let invalid = alttab_core::Window {
+            id: 1,
+            pid: -1,
+            app: String::new(),
+            title: String::new(),
+            bounds: [0.0, 0.0, 800.0, 600.0],
+        };
         assert!(windows(0).is_err());
-        assert!(perform(-1, "", [0.0, 0.0, 800.0, 600.0], false, Action::Raise).is_err());
+        assert!(perform(&invalid, false, Action::Raise, || true).is_err());
     }
 }

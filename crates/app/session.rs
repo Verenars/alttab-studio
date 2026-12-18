@@ -11,7 +11,7 @@ mod tests;
 pub(crate) use metadata::minimized_entry;
 
 use crate::ui::{layout::Grid, toolbar::Selection};
-use alttab_core::{Deck, Entry};
+use alttab_core::Deck;
 use alttab_macos::{catalog::RegularApp, preview::Resolution};
 use objc2::rc::Retained;
 use objc2_app_kit::NSImage;
@@ -66,18 +66,30 @@ impl Session {
         self.same_app && self.reverse
     }
 
-    /// If Option is released before AX returns, a visible document can be
-    /// the only card so far, even though there is a second document in the Dock.
-    pub(crate) fn pending_minimized(&self, entry: &Entry) -> bool {
-        self.minimized
-            && (entry.app_only()
-                || (self.same_app
-                    && !self.front_windows_known
-                    && self.filter.is_none()
-                    && !self.navigated
-                    && !self.searching
-                    && !entry.minimized
-                    && self.deck.matches().len() == 1))
+    /// An early release may precede AX discovery. The front app can have
+    /// either one visible document or all its documents in the Dock.
+    pub(crate) fn pending_minimized(&self) -> Option<i32> {
+        if !self.minimized || !self.can_manage() {
+            return None;
+        }
+        if let Some(entry) = self.deck.current() {
+            if entry.hidden || entry.minimized || !self.permits(entry.window.pid) {
+                return None;
+            }
+            if entry.app_only() {
+                return Some(entry.window.pid);
+            }
+        }
+        (self.same_app
+            && self.front > 0
+            && self.permits(self.front)
+            && !self.front_windows_known
+            && self.filter.is_none()
+            && !self.navigated
+            && !self.searching
+            && self.deck.query().is_empty()
+            && self.deck.entries().len() <= 1)
+            .then_some(self.front)
     }
 
     pub(crate) fn needs_exact_focus(&self, pid: i32) -> bool {

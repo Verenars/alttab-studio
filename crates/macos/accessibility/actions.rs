@@ -1,40 +1,55 @@
 //! Execute a single command on the handle selected from a fresh snapshot.
 
+use alttab_core::Window;
 use objc2_application_services::{AXError, AXUIElement};
 use objc2_core_foundation::{CFBoolean, CFString, CFType};
 use std::ptr::NonNull;
 
 use super::{Action, QUERY_TIMEOUT, attribute, check, prepare, selection::choose, snapshot};
+use crate::catalog;
 
-/// Pass an empty title if WindowServer redacted it. The caller is responsible
-/// for activating the application when raising a window. Preserve the card's
-/// original Dock state to distinguish visible and minimized copies.
+/// Use the original card and Dock state to identify the target. The caller
+/// activates the app and supplies a session check for interruptible raises.
+/// Already committed edits remain independent of subsequent switches.
 pub fn perform(
-    pid: i32,
-    title: &str,
-    bounds: [f64; 4],
+    target: &Window,
     was_minimized: bool,
     action: Action,
+    current: impl Fn() -> bool,
 ) -> Result<(), String> {
+    let pid = target.pid;
     let entries = snapshot::read(
         pid,
         was_minimized || action != Action::Raise,
         |w, element| (w, element),
     )?;
-    let (window, element) = choose(&entries, title, bounds, was_minimized, action)
-        .ok_or("Pencere tekil olarak belirlenemedi. Listeyi yeniden açın.")?;
+    let (window, element) = choose(
+        &entries,
+        &target.title,
+        target.bounds,
+        was_minimized,
+        action,
+    )
+    .ok_or("Pencere tekil olarak belirlenemedi. Listeyi yeniden açın.")?;
     if window.minimized && matches!(action, Action::ToggleFullScreen | Action::ToggleZoom) {
         return Err("Önce küçültülmüş pencereyi geri yükleyin.".into());
     }
+    verify_target(target, was_minimized, action, || {
+        catalog::list_for(std::process::id().cast_signed(), Some(pid))
+    })?;
     match action {
         Action::Raise => {
-            if window.minimized {
-                set_animated_flag(element, "AXMinimized", false)?;
+            for step in focus_steps(window.minimized, current) {
+                match step {
+                    Focus::Restore => set_animated_flag(element, "AXMinimized", false)?,
+                    Focus::Main => {
+                        // Some apps implement AXRaise but not AXMain.
+                        let _ = set_flag(element, "AXMain", true);
+                    }
+                    Focus::Raise => invoke(element, "AXRaise")?,
+                }
             }
-            // Some apps only implement AXRaise. AXMain additionally sets the
-            // document that receives focus when the application activates.
-            let _ = set_flag(element, "AXMain", true);
-            invoke(element, "AXRaise")
+            Ok(())
         }
         Action::Minimize => set_animated_flag(element, "AXMinimized", true),
         // Preserve the target app's normal save dialogs.
@@ -44,6 +59,45 @@ pub fn perform(
         Action::ToggleZoom => press_button(element, pid, "AXZoomButton")
             .map_err(|reason| format!("Pencere boyutu değiştirilemedi. {reason}")),
     }
+}
+
+/// An AX sibling can be the only remaining match after the selected window
+/// closes. Check the original WindowServer ID after obtaining the AX handle.
+/// Minimized documents have only an AX identity.
+fn verify_target(
+    target: &Window,
+    minimized: bool,
+    action: Action,
+    visible: impl FnOnce() -> Result<Vec<Window>, String>,
+) -> Result<(), String> {
+    if action == Action::Raise || minimized {
+        return Ok(());
+    }
+    if target.id != 0
+        && visible()?
+            .iter()
+            .any(|w| w.id == target.id && w.pid == target.pid && w.bounds == target.bounds)
+    {
+        Ok(())
+    } else {
+        Err("Seçilen pencere kapandı veya taşındı. Listeyi yeniden açın.".into())
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Focus {
+    Restore,
+    Main,
+    Raise,
+}
+
+/// Check lazily before each write. Both the snapshot and a Dock restore can
+/// outlast a subsequent switch, even on a serial AX queue.
+fn focus_steps(minimized: bool, current: impl Fn() -> bool) -> impl Iterator<Item = Focus> {
+    [Focus::Restore, Focus::Main, Focus::Raise]
+        .into_iter()
+        .skip(usize::from(!minimized))
+        .take_while(move |_| current())
 }
 
 fn allow_animation(element: &AXUIElement) -> Result<(), String> {
@@ -128,6 +182,68 @@ fn invoke(element: &AXUIElement, name: &'static str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn target(id: u32) -> Window {
+        Window {
+            id,
+            pid: 42,
+            app: "Editör".into(),
+            title: String::new(),
+            bounds: [-200.0, 40.0, 800.0, 600.0],
+        }
+    }
+
+    #[test]
+    fn edits_reject_a_replacement_even_with_the_same_redacted_title_and_frame() {
+        let selected = target(1);
+        for action in [
+            Action::Close,
+            Action::Minimize,
+            Action::ToggleZoom,
+            Action::ToggleFullScreen,
+        ] {
+            let verify = |w| verify_target(&selected, false, action, || Ok(vec![w]));
+            assert!(verify(target(1)).is_ok());
+            assert!(verify(target(2)).is_err());
+            assert!(
+                verify(Window {
+                    pid: 43,
+                    ..target(1)
+                })
+                .is_err()
+            );
+            let mut moved = target(1);
+            moved.bounds[0] += 50.;
+            assert!(verify(moved).is_err());
+            assert!(verify_target(&selected, false, action, || Err("snapshot".into())).is_err());
+        }
+    }
+
+    #[test]
+    fn raises_and_dock_windows_do_not_require_a_visible_record() {
+        assert!(verify_target(&target(1), false, Action::Raise, || unreachable!()).is_ok());
+        assert!(verify_target(&target(0), true, Action::Close, || unreachable!()).is_ok());
+        assert!(verify_target(&target(0), false, Action::Close, || unreachable!()).is_err());
+    }
+
+    #[test]
+    fn a_new_switch_cancels_each_remaining_focus_write() {
+        use std::cell::Cell;
+
+        let current = Cell::new(true);
+        let mut steps = focus_steps(true, || current.get());
+        assert_eq!(steps.next(), Some(Focus::Restore));
+        current.set(false);
+        assert_eq!(steps.next(), None);
+        assert_eq!(focus_steps(true, || false).next(), None);
+
+        current.set(true);
+        let mut steps = focus_steps(false, || current.get());
+        assert_eq!(steps.next(), Some(Focus::Main));
+        current.set(false);
+        assert_eq!(steps.next(), None);
+        assert!(focus_steps(true, || true).eq([Focus::Restore, Focus::Main, Focus::Raise]));
+    }
 
     #[test]
     fn window_flags_accept_only_native_booleans() {

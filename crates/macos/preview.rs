@@ -28,8 +28,13 @@ struct Batch {
 
 impl Batch {
     fn current(self) -> bool {
-        self.epoch == EPOCH.load(Ordering::Acquire)
+        SCHEDULER.current(self)
     }
+}
+
+struct Discovery {
+    batch: Batch,
+    ids: Vec<u32>,
 }
 
 struct Job {
@@ -39,79 +44,187 @@ struct Job {
     size: (usize, usize),
 }
 
-struct Queue {
-    pending: VecDeque<Job>,
+struct Queue<T> {
+    discovering: Option<u64>,
+    waiting: Option<Discovery>,
+    pending: VecDeque<T>,
+    restricted_to: Option<Vec<u32>>,
     active: usize,
 }
 
-// The cap also covers requests from a previous page that macOS is finishing.
-static QUEUE: Mutex<Queue> = Mutex::new(Queue {
-    pending: VecDeque::new(),
-    active: 0,
-});
-static EPOCH: AtomicU64 = AtomicU64::new(0);
+struct Scheduler<T> {
+    epoch: AtomicU64,
+    queue: Mutex<Queue<T>>,
+}
+
+impl<T> Scheduler<T> {
+    const fn new() -> Self {
+        Self {
+            epoch: AtomicU64::new(0),
+            queue: Mutex::new(Queue {
+                discovering: None,
+                waiting: None,
+                pending: VecDeque::new(),
+                restricted_to: None,
+                active: 0,
+            }),
+        }
+    }
+
+    fn current(&self, batch: Batch) -> bool {
+        batch.epoch == self.epoch.load(Ordering::Acquire)
+    }
+
+    /// A cancelled system request still owns its slot until its callback.
+    /// Replacing a page discards only work that has not started yet.
+    fn invalidate(&self, queue: &mut Queue<T>) -> u64 {
+        let epoch = self.epoch.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+        queue.waiting = None;
+        queue.pending.clear();
+        queue.restricted_to = None;
+        epoch
+    }
+
+    fn cancel(&self) {
+        if let Ok(mut queue) = self.queue.lock() {
+            self.invalidate(&mut queue);
+        }
+    }
+
+    fn request(
+        &self,
+        generation: u64,
+        ids: Vec<u32>,
+        resolution: Resolution,
+        on_image: OnImage,
+    ) -> Option<Discovery> {
+        let mut queue = self.queue.lock().ok()?;
+        let epoch = self.invalidate(&mut queue);
+        if ids.is_empty() {
+            return None;
+        }
+        let request = Discovery {
+            batch: Batch {
+                epoch,
+                generation,
+                on_image,
+                resolution,
+            },
+            ids,
+        };
+        if queue.discovering.is_some() {
+            queue.waiting = Some(request);
+            return None;
+        }
+        queue.discovering = Some(epoch);
+        Some(request)
+    }
+
+    fn permitted(&self, batch: Batch, check: impl FnOnce() -> bool) -> bool {
+        // A quick tap can end while the permission check is in progress.
+        self.current(batch) && check() && self.current(batch)
+    }
+
+    /// A stale discovery must release its own slot, never a newer one.
+    /// Claim the latest replacement under the same lock before dispatching it.
+    fn complete(&self, batch: Batch, jobs: VecDeque<T>) -> Option<Discovery> {
+        let mut queue = self.queue.lock().ok()?;
+        if queue.discovering != Some(batch.epoch) {
+            return None;
+        }
+        if self.current(batch) {
+            queue.pending = jobs;
+        }
+        let next = queue.waiting.take();
+        queue.discovering = next.as_ref().map(|request| request.batch.epoch);
+        next
+    }
+
+    fn restrict(&self, ids: &[u32]) {
+        if let Ok(mut queue) = self.queue.lock() {
+            if let Some(request) = queue.waiting.as_mut() {
+                request.ids.retain(|id| ids.contains(id));
+            } else if queue.discovering.is_some() || !queue.pending.is_empty() {
+                // Discovery may still be constructing the original jobs.
+                queue.restricted_to = Some(ids.to_vec());
+            }
+        }
+    }
+
+    fn take_next(&self, id: impl Fn(&T) -> u32) -> Option<T> {
+        let mut queue = self.queue.lock().ok()?;
+        if queue.active >= MAX_IN_FLIGHT {
+            return None;
+        }
+        while let Some(job) = queue.pending.pop_front() {
+            if queue
+                .restricted_to
+                .as_ref()
+                .is_none_or(|ids| ids.contains(&id(&job)))
+            {
+                queue.active += 1;
+                return Some(job);
+            }
+        }
+        None
+    }
+
+    fn finished(&self) {
+        if let Ok(mut queue) = self.queue.lock() {
+            queue.active = queue.active.saturating_sub(1);
+        }
+    }
+}
+
+// Discovery and screenshot limits include cancelled calls macOS is finishing.
+static SCHEDULER: Scheduler<Job> = Scheduler::new();
 
 /// Call on the main thread. Only the given IDs are eligible, in caller order.
-/// Missing, protected or inaccessible windows keep their existing icon.
+/// While discovery is busy, keep only the most recent page. Missing, protected
+/// or inaccessible windows keep their existing icon.
 pub fn request(generation: u64, ids: Vec<u32>, resolution: Resolution, on_image: OnImage) {
-    cancel();
-    if ids.is_empty() {
-        return;
+    if let Some(next) = SCHEDULER.request(generation, ids, resolution, on_image) {
+        start_discovery(next);
     }
-    let batch = Batch {
-        epoch: EPOCH.load(Ordering::Acquire),
-        generation,
-        on_image,
-        resolution,
-    };
-    let qos = GlobalQueueIdentifier::QualityOfService(DispatchQoS::UserInitiated);
-    DispatchQueue::global_queue(qos).exec_async(move || {
-        if !batch.current() || !crate::catalog::capture_allowed() {
-            return;
-        }
-        // A quick tap can end while the permission check is in progress.
-        if batch.current() {
-            capture::discover(batch, ids);
-        }
-    });
+}
+
+/// Narrow the current page on the main thread. Existing in-flight images
+/// are still checked against the visible cards by the receiving session.
+/// Use `request` for any expansion and `cancel` for an empty page.
+pub fn restrict(ids: &[u32]) {
+    SCHEDULER.restrict(ids);
 }
 
 /// Cancel on the main thread. System calls already in flight cannot be
 /// withdrawn, but their results will be discarded, even if queued for drawing.
 pub fn cancel() {
-    EPOCH.fetch_add(1, Ordering::AcqRel);
-    if let Ok(mut queue) = QUEUE.lock() {
-        queue.pending.clear();
-    }
+    SCHEDULER.cancel();
 }
 
-fn enqueue(batch: Batch, pending: VecDeque<Job>) {
-    if let Ok(mut queue) = QUEUE.lock()
-        && batch.current()
-    {
-        queue.pending = pending;
+fn start_discovery(Discovery { batch, ids }: Discovery) {
+    let qos = GlobalQueueIdentifier::QualityOfService(DispatchQoS::UserInitiated);
+    DispatchQueue::global_queue(qos).exec_async(move || {
+        if SCHEDULER.permitted(batch, crate::catalog::capture_allowed) {
+            capture::discover(batch, ids);
+        } else {
+            discovery_finished(batch, VecDeque::new());
+        }
+    });
+}
+
+fn discovery_finished(batch: Batch, jobs: VecDeque<Job>) {
+    if let Some(next) = SCHEDULER.complete(batch, jobs) {
+        start_discovery(next);
     }
     pump();
 }
 
-fn take_next() -> Option<Job> {
-    let mut queue = QUEUE.lock().ok()?;
-    if queue.active >= MAX_IN_FLIGHT {
-        return None;
-    }
-    let job = queue.pending.pop_front()?;
-    queue.active += 1;
-    Some(job)
-}
-
 fn finished() {
-    if let Ok(mut queue) = QUEUE.lock() {
-        queue.active = queue.active.saturating_sub(1);
-    }
+    SCHEDULER.finished();
 }
 
 fn pump() {
-    while let Some(job) = take_next() {
+    while let Some(job) = SCHEDULER.take_next(|job| job.id) {
         // Never hold the queue lock while calling ScreenCaptureKit.
         if job.batch.current() {
             capture::submit(job);
@@ -122,24 +235,4 @@ fn pump() {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{Batch, EPOCH, Ordering, Resolution, cancel};
-
-    #[test]
-    fn cancel_invalidates_late_callbacks_even_when_reusing_generation() {
-        let batch = Batch {
-            epoch: EPOCH.load(Ordering::Acquire),
-            generation: 12,
-            resolution: Resolution::for_display(1.),
-            on_image: |_, _, _| {},
-        };
-        assert!(batch.current());
-        cancel();
-        let next = Batch {
-            epoch: EPOCH.load(Ordering::Acquire),
-            ..batch
-        };
-        assert!(next.current());
-        assert!(!batch.current());
-    }
-}
+mod tests;

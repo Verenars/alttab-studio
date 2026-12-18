@@ -50,6 +50,7 @@ struct Controller {
 
 thread_local! {
     static STATE: RefCell<Option<Controller>> = const { RefCell::new(None) };
+    static AFTER_UPDATE: RefCell<Vec<Box<dyn FnOnce()>>> = const { RefCell::new(Vec::new()) };
 }
 
 // Starting and finishing each advance the generation. Background workers can
@@ -64,6 +65,16 @@ fn advance_generation() -> u64 {
     GENERATION.fetch_add(1, Ordering::AcqRel).wrapping_add(1)
 }
 
+/// AppKit runs a nested event loop for modal alerts. Release the controller
+/// first so that activation and focus callbacks can still update its state.
+pub(crate) fn after_update(action: impl FnOnce() + 'static) {
+    if STATE.with(|state| state.try_borrow().is_ok()) {
+        action();
+    } else {
+        AFTER_UPDATE.with_borrow_mut(|queue| queue.push(Box::new(action)));
+    }
+}
+
 /// AppKit can synchronously send a resign notification during orderOut:.
 /// Ignore nested updates and report false for nested hit tests.
 fn update<R: Default>(f: impl FnOnce(&mut Controller) -> R) -> R {
@@ -71,7 +82,12 @@ fn update<R: Default>(f: impl FnOnce(&mut Controller) -> R) -> R {
         let Ok(mut state) = state.try_borrow_mut() else {
             return R::default();
         };
-        state.as_mut().map_or_else(R::default, f)
+        let result = state.as_mut().map_or_else(R::default, f);
+        drop(state);
+        for action in AFTER_UPDATE.take() {
+            action();
+        }
+        result
     })
 }
 
@@ -152,7 +168,28 @@ pub(crate) fn diagnose() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{STATE, update};
+    use super::{STATE, after_update, update};
+    use std::{cell::Cell, rc::Rc};
+
+    #[test]
+    fn nested_updates_do_not_show_a_prompt_while_state_is_borrowed() {
+        let shown = Rc::new(Cell::new(false));
+        let flag = Rc::clone(&shown);
+        STATE.with(|state| {
+            let _borrow = state.borrow_mut();
+            after_update(move || {
+                assert!(STATE.with(|s| s.try_borrow_mut().is_ok()));
+                flag.set(true);
+            });
+            update(|_| ());
+            assert!(!shown.get());
+        });
+        update(|_| ());
+        assert!(shown.get());
+        let immediate = Rc::clone(&shown);
+        after_update(move || immediate.set(false));
+        assert!(!shown.get());
+    }
 
     #[test]
     fn hit_test_declines_before_start_and_during_reentrant_updates() {
