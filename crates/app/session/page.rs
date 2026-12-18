@@ -43,6 +43,7 @@ impl Session {
             self.screen.size,
         );
         let mut cards = Vec::with_capacity(self.range().len());
+        let apps = std::mem::take(&mut self.initial_apps);
         // Repeated documents from one app share an icon for this render.
         let mut previous: Option<(i32, Option<Retained<NSImage>>)> = None;
         for i in self.range() {
@@ -51,7 +52,11 @@ impl Session {
             let icon = match &previous {
                 Some((pid, image)) if *pid == w.pid => image.clone(),
                 _ => {
-                    let image = icons.get(w.pid);
+                    let known = apps
+                        .iter()
+                        .find(|app| app.pid == w.pid)
+                        .map(|app| &app.application);
+                    let image = icons.get(w.pid, known);
                     previous = Some((w.pid, image.clone()));
                     image
                 }

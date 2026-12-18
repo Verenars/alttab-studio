@@ -113,7 +113,7 @@ pub(crate) fn start(mtm: MainThreadMarker, show: bool, trace: bool) -> Result<()
     // An immediate --show already needs a fresh list. Avoid competing with it.
     if !show {
         catalog::prepare_panel(app.panel.number(), trace);
-        render::prepare_icons();
+        render::prepare_icons(mtm);
     }
     STATE.with(|state| state.replace(Some(app)));
     if show {

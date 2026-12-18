@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Observe changes to running apps, activation policies and process IDs. Reuse verified app icons while still checking windows and permissions on each switch.
+- Prepare six empty cards at startup. [Shortcut measurements](docs/performance.md#optiontab-after-142) show faster compact repeats and slower normal repeats.
+- Use ad hoc signing exclusively in the packaging tool. Local development identities are no longer selected through the environment.
+
 ## 1.4.2
 
 - Run the full debug and release test suites on GitHub's Apple silicon runners. Build the app separately with the macOS 27.3 SDK or newer and check that the executable and bundle agree on the minimum OS.

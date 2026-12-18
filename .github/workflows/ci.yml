@@ -74,8 +74,6 @@ jobs:
           cargo test --workspace --locked --release
       - name: Build and verify the local app
         shell: bash
-        env:
-          ALT_TAB_SIGN_IDENTITY: '-'
         run: |
           MACOSX_DEPLOYMENT_TARGET=27.0 cargo build --locked -p alttab-tools --bin ats-package
           # Use the workspace deployment target and a clean directory for the product.

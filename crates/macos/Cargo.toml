@@ -20,7 +20,7 @@ block2.workspace = true
 dispatch2.workspace = true
 objc2-app-kit.workspace = true
 objc2-foundation = { workspace = true, features = [
-    "NSDictionary", "NSNotification", "NSOperation", "NSUserDefaults", "NSError", "block2",
+    "NSDictionary", "NSKeyValueObserving", "NSNotification", "NSOperation", "NSUserDefaults", "NSError", "block2",
 ] }
 objc2-core-graphics = { workspace = true, features = ["CGWindow", "CGGeometry"] }
 objc2-core-foundation = { workspace = true, features = ["CFArray", "CFDictionary", "CFNumber", "CFString", "CFCGTypes"] }

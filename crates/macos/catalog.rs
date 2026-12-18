@@ -15,7 +15,7 @@ use objc2_core_graphics::{
     CGWindowListOption, kCGNullWindowID,
 };
 
-pub use applications::{RegularApps, regular_apps};
+pub use applications::{RegularApp, regular_apps};
 pub use desktop::{list, list_for};
 pub use pending::Pending;
 

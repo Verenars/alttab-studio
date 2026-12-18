@@ -12,7 +12,7 @@ pub(crate) use metadata::minimized_entry;
 
 use crate::ui::{layout::Grid, toolbar::Selection};
 use alttab_core::{Deck, Entry};
-use alttab_macos::preview::Resolution;
+use alttab_macos::{catalog::RegularApp, preview::Resolution};
 use objc2::rc::Retained;
 use objc2_app_kit::NSImage;
 use objc2_foundation::NSRect;
@@ -30,6 +30,9 @@ pub(crate) struct Session {
     pub(crate) grid: Grid,
     pub(crate) screen: NSRect,
     pub(crate) shown: bool,
+    // The first page can validate cached icons against this exact workspace
+    // snapshot. Drop it immediately, before any asynchronous metadata arrives.
+    initial_apps: Vec<RegularApp>,
     pub(crate) began: Instant,
     pub(crate) opening: crate::timing::Opening,
     pub(crate) pressed: Option<Selection>,

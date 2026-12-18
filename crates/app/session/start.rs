@@ -26,24 +26,28 @@ impl Session {
     ) -> Result<Self, String> {
         let mut opening = Opening::start(trace, began);
         opening.mark("prepare_check");
+        let same_app = step.abs() == 2;
+        let policy = Policy::read(same_app);
+        opening.mark("permission");
+        let initial_apps = if policy.needs_apps() {
+            catalog::regular_apps(mtm)
+        } else {
+            Vec::new()
+        };
+        opening.mark("app_request");
         let front = NSWorkspace::sharedWorkspace()
             .frontmostApplication()
             .map_or(0, |a| a.processIdentifier());
-        let same_app = step.abs() == 2;
         opening.mark("front");
         let own = std::process::id().cast_signed();
         let only = same_app.then_some(front);
-        let policy = Policy::read(same_app);
-        let need_apps = policy.needs_apps();
-        opening.mark("permission");
         // The frontmost application must be sampled before requesting panel focus.
         let pending = prepare.map(|focus| {
             let job = catalog::Pending::request(move || catalog::list_for(own, only));
-            let apps = need_apps.then(catalog::RegularApps::request);
             opening.mark("dispatch");
             focus();
             opening.mark("focus");
-            (job, apps)
+            job
         });
         let Displays {
             frames,
@@ -52,9 +56,9 @@ impl Session {
             resolution,
         } = Displays::read(mtm, &mut opening)?;
         let filter = policy.current_screen.then_some(target);
-        let (windows, app_job) = match pending {
-            Some((job, apps)) => (job.collect()?, apps),
-            None => (catalog::list_for(own, only)?, None),
+        let windows = match pending {
+            Some(job) => job.collect()?,
+            None => catalog::list_for(own, only)?,
         };
         opening.mark("snapshot_wait");
         let entries = windows
@@ -73,13 +77,9 @@ impl Session {
         let mut candidates = Candidates::from_snapshot(entries, &policy, front, filter, |pid| {
             policy.scope.permits(pid)
         });
-        if need_apps {
-            let processes = match app_job {
-                Some(job) => job.collect()?,
-                None => catalog::regular_apps(),
-            };
-            opening.mark("app_wait");
-            candidates.include_apps(&policy, target, processes);
+        opening.mark("candidates");
+        if !initial_apps.is_empty() {
+            candidates.include_apps(&policy, target, &initial_apps);
         }
         let Candidates {
             mut entries,
@@ -113,6 +113,7 @@ impl Session {
             previews: HashMap::new(),
             requested: Vec::new(),
             shown: false,
+            initial_apps,
             pressed: None,
             searching: false,
             can_quit: HashMap::new(),

@@ -29,6 +29,7 @@ fn session_with_id(id: u32) -> Session {
         grid: Grid::new(1, false, frame.size),
         screen: frame,
         shown: true,
+        initial_apps: Vec::new(),
         began: Instant::now(),
         opening: Default::default(),
         pressed: None,

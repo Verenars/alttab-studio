@@ -5,31 +5,31 @@ use super::{Controller, generation, update};
 use crate::{session::Session, ui::icons::Icons};
 use alttab_macos::{accessibility, catalog, permissions, preview};
 use dispatch2::{DispatchQoS, DispatchQueue, GlobalQueueIdentifier};
-use objc2::AnyThread;
+use objc2::{AnyThread, MainThreadMarker};
 use objc2_app_kit::NSImage;
 use objc2_core_foundation::CFRetained;
 use objc2_core_graphics::CGImage;
 use objc2_foundation::NSSize;
 
-/// Warm at most half of the icon cache once. Discover processes off the main
-/// thread. AppKit owns each image on the main thread, and an opening always
-/// takes priority over remaining work. Never read titles or capture windows.
-pub(super) fn prepare_icons() {
+/// Register observers once, then warm a bounded number of icons. Each
+/// queued request yields to a switch. No window content is read here.
+pub(super) fn prepare_icons(mtm: MainThreadMarker) {
     let initial = generation();
-    let qos = GlobalQueueIdentifier::QualityOfService(DispatchQoS::Utility);
-    DispatchQueue::global_queue(qos).exec_async(move || {
-        let apps = catalog::regular_apps();
-        for app in apps.into_iter().take(Icons::STARTUP_LIMIT) {
-            let pid = app.processIdentifier();
-            DispatchQueue::main().exec_async(move || {
-                if generation() == initial {
-                    update(|controller| {
-                        let _ = controller.icons.get(pid);
-                    });
-                }
-            });
-        }
-    });
+    for app in catalog::regular_apps(mtm)
+        .into_iter()
+        .take(Icons::STARTUP_LIMIT)
+    {
+        DispatchQueue::main().exec_async(move || {
+            if generation() == initial
+                && !app.application.isTerminated()
+                && app.application.processIdentifier() == app.pid
+            {
+                update(|controller| {
+                    let _ = controller.icons.get(app.pid, Some(&app.application));
+                });
+            }
+        });
+    }
 }
 
 impl Controller {

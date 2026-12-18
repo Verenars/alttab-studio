@@ -111,12 +111,11 @@ fn main() -> io::Result<()> {
         &contents.join("MacOS/AltTabStudio"),
     )?;
 
-    // Never select a developer identity without an explicit local choice.
-    let signature = env::var("ALT_TAB_SIGN_IDENTITY").unwrap_or_else(|_| "-".to_owned());
+    // Workspace and CI builds never select a personal signing identity.
     run(Command::new("/usr/bin/codesign").args([
         "--force",
         "--sign",
-        &signature,
+        "-",
         "--identifier",
         ID,
         "--timestamp=none",

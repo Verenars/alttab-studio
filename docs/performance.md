@@ -32,6 +32,20 @@ The timer starts in the controller when a switch begins. It stops after the init
 
 The icon preparation shifts work to startup. Median resident memory shortly before the first request was 50.05 MiB in 1.4.0 and 50.69 MiB in 1.4.1. These samples do not measure long-term idle usage. [Panel timings](panel-1.4.1.csv) · [Startup samples](baslangic-1.4.1.csv)
 
+## Option+Tab after 1.4.2
+
+The following tests used automated Option+Tab events with two disposable documents in the foreground. The timer and focus checks were the same as above. Normal mode had previews enabled. Compact mode skips previews. Each cell shows the median in milliseconds for **1.4.2 → the catalog update**.
+
+| Test | Normal first | Normal repeat | Compact first | Compact repeat |
+| --- | ---: | ---: | ---: | ---: |
+| Navigate after 176 ms | 16.53 → 13.65 | 4.85 → 5.59 | 14.76 → 10.99 | 5.01 → 3.43 |
+| Navigate immediately | 10.48 → 14.94 | 4.29 → 4.35 | 14.65 → 14.49 | 4.63 → 3.91 |
+| Installed app, immediate navigation | 16.69 → 12.07 | 5.28 → 5.72 | 17.34 → 10.38 | 4.90 → 4.13 |
+
+The first two tests alternated builds and used six first openings and 48 repeats per build and layout. The installed app test used two first openings and 16 repeats per group, except for 13 normal repeats after the update. That run stopped when the test app lost focus. All 501 visible openings in these three series are included. Some simulated key releases occurred before Esc. Attempts ending before the panel appeared produced no readiness time.
+
+Median time outside the focus step fell in both layouts. Normal repeat medians still rose in all three tests. AppKit's focus time varied enough that neither layout consistently met a 3.47 ms target. Registering observers and preparing six empty cards also adds work at process startup, outside the timer.
+
 ## Repeat a local panel check
 
 Build with `cargo app-package` on a supported Mac. Quit other copies and start the bundle from a terminal.
@@ -42,4 +56,4 @@ Build with `cargo app-package` on a supported Mac. Quit other copies and start t
 
 Use the menu to open the panel, dismiss it with Esc and repeat. Record the first `ordered in` time separately. Check `panel_key_visible=true` and compare the `phases_us` fields across runs. For shortcut tests, record those in a separate series. A terminal launch may have different permissions from launching the installed bundle through Finder. Keep raw logs private.
 
-The historical samples predate the first public source snapshot. They are included for context. The repository contains the current benchmark and source, without the older executables or local test driver.
+The samples through 1.4.1 predate the first public source snapshot. The repository contains the current benchmark and source, without the older executables or local test driver.

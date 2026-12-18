@@ -16,4 +16,4 @@ Include the app version, macOS version, affected permission scope and a minimal 
 
 ## Build provenance
 
-The repository is distributed as source. The default packager signs locally using an ad hoc identity. An optional developer signing identity stays in the builder’s keychain. A successful local signature check does not establish Apple notarization.
+The repository is distributed as source. The packager uses ad hoc signing and never selects a developer certificate. Keep personal signing materials and independently signed builds outside the repository. A successful local signature check does not establish Apple notarization.

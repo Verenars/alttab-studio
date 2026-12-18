@@ -143,9 +143,9 @@ pub(crate) struct Controls {
 }
 
 impl Controls {
-    // The current window and one alternative. Reserve only the empty native
-    // views at startup. Further slots are built on demand in update().
-    pub(crate) const INITIAL_SLOTS: usize = 2;
+    // Preallocate a small row of empty native views. No titles or images
+    // are needed until the first snapshot. Grow on demand for larger pages.
+    pub(crate) const INITIAL_SLOTS: usize = 6;
 
     pub(crate) fn new(view: &NSView) -> Self {
         let symbol = Picture::symbol(view);

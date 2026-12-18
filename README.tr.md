@@ -87,10 +87,10 @@ Denetim izni olmayan süreçler için tek bir uygulama kartı gösterilir. Pence
 ## Kaynak kullanımı
 
 - 1.4.1’de pencere kimliklerinin eşleştirilmesi büyük listelerde geçici 512 baytlık bir dizinden yararlanır. Süreç ile pencere kimlikleri doğrulanır. Küçültülmüş belgelerde ve kimlik çakışmalarında normal arama kuralları geçerlidir.
-- Normal başlangıçta en fazla sekiz uygulama simgesi önceden hazırlanır. Bu işlem tek seferliktir. İlk panel isteği kalan simge hazırlığını durdurur. Uygulama listesini gerektiğinde macOS’tan yeniden alır ve en fazla üç parçada denetler.
+- Normal başlangıçta en fazla sekiz uygulama simgesi önceden hazırlanır. Bu işlem tek seferliktir. İlk panel isteği kalan simge hazırlığını durdurur. macOS bildirimleriyle çalışan uygulamalardaki değişiklikler izlenir. Süreç kimliği veya etkinleştirme politikası değiştiğinde ilgili kayıt yenilenir. Pencere listesi ve izinler her açılışta yeniden okunur.
 - Panelin saydamlık ayarı değişmemişse pencere listesi okunurken panel klavye odağını alır. Yeni kartlar hazır olduğunda görünür. Liste için bekleme bütçesi 180 ms’dir. Geç sonuçlar yeni bir geçişe karışmaz.
 - Panel yeniden açıldığında önce öne getirilir ve hemen klavye odağını alır. Kapanışta pencere ekran sırasından çıkarılır. Kartlardaki belge başlıkları, arama metni, uygulama adları ve görseller silinir. Boş alanların yerleşimi ile sabit sıra numaraları korunur.
-- Başlangıçta iki boş kart hazırlanır. Panelin konumu, boyutu ve kart sayısı geçiş sırasında yeniden hesaplanır. Uygulama menü çubuğunda başlatılırken kendi panel numarasıyla arka planda bir kez Core Graphics sorgusu yapar. Bu sorgu ekran görüntüsü almaz, sonucu saklamaz ve `--show` ile hemen açılışta çalışmaz.
+- Başlangıçta altı boş kart hazırlanır. Panelin konumu, boyutu ve kart sayısı geçiş sırasında yeniden hesaplanır. Uygulama menü çubuğunda başlatılırken kendi panel numarasıyla arka planda bir kez Core Graphics sorgusu yapar. Bu sorgu ekran görüntüsü almaz, sonucu saklamaz ve `--show` ile hemen açılışta çalışmaz.
 - Panel kapalıyken etkin uygulama değişiklikleri NSWorkspace bildirimlerinden alınır. Pencere taraması, klavye sorgulama zamanlayıcısı veya ekran akışı çalışmaz. Global kısayollar sisteme kaydedilir.
 - Geçiş sırasında tuş bırakma olayı işlenir. Olayı kaçırmamak için yalnızca ⌥ basılıyken 16 ms aralıklı yedek kontrol yapılır.
 - Önizlemeler açıksa ScreenCaptureKit görünür sayfada pencere başına bir kare alır. Aynı anda en çok iki istek yürür. Pencerenin oranı korunur. 1× ekranda en fazla 194 × 100, 2× ekranda en fazla 388 × 200 piksel istenir. Panel kapanınca görseller bırakılır. Uygulama bunları diske yazmaz veya ağ üzerinden göndermez.
@@ -128,7 +128,7 @@ codesign --verify --strict --verbose=2 "dist/AltTab Studio.app"
 
 `cargo test -p alttab-core --locked` yalnızca platformdan bağımsız çekirdeği sınar. `cargo bench-core` aynı çekirdeği 12, 48 ve 192 yapay pencereyle çalıştırır. Simgeyi yeniden üretmek gerektiğinde `cargo app-icon` komutu `assets/AltTab.icns` dosyasını yeniler. Geliştirme için uygulamayı `cargo studio` ile açın. Tanı için `cargo studio --release -- --diagnose` kullanın.
 
-Paketleyici yalnızca uygulamayı release profilinde derler, `assets/Info.plist` şablonuna çalışma alanı sürümünü yazar ve `dist/AltTab Studio.app` üretir. Yerel Apple Development sertifikanız varsa isteğe bağlı olarak `ALT_TAB_SIGN_IDENTITY="Apple Development" cargo app-package` komutunu kullanabilirsiniz. İmza değişince macOS izinlerin yeniden verilmesini isteyebilir. Güncelleme öncesi çalışan kopyayı menüden kapatın. İki kopyayı aynı anda başlatmak global kısayol çakışmasına yol açar.
+Paketleyici yalnızca uygulamayı release profilinde derler, `assets/Info.plist` şablonuna çalışma alanı sürümünü yazar ve `dist/AltTab Studio.app` üretir. Paketleyici yalnızca geçici (ad hoc) imza kullanır. İmza değişince macOS izinlerin yeniden verilmesini isteyebilir. Güncelleme öncesi çalışan kopyayı menüden kapatın. İki kopyayı aynı anda başlatmak global kısayol çakışmasına yol açar.
 
 Kurulu paketin izinlerini ve pencere listesi sürelerini kendi işlem kimliğiyle ölçmek için aşağıdaki komutları çalıştırın. Terminalden doğrudan açılan ikili farklı izinler devralabilir.
 

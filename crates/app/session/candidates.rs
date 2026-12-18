@@ -1,8 +1,7 @@
 //! Decide what belongs in a switch independently of panel focus and drawing.
 use alttab_core::{Entry, Window};
+use alttab_macos::catalog::RegularApp;
 use alttab_macos::{permissions::Scope, preferences::OptionKey as Pref};
-use objc2::rc::Retained;
-use objc2_app_kit::NSRunningApplication;
 use std::collections::{HashMap, HashSet};
 
 /// A consistent set of permission and preference decisions for one opening.
@@ -103,11 +102,12 @@ impl Candidates {
         &mut self,
         policy: &Policy,
         target: usize,
-        processes: Vec<Retained<NSRunningApplication>>,
+        processes: &[RegularApp],
     ) {
         let listed: HashSet<_> = self.entries.iter().map(|e| e.window.pid).collect();
-        for app in processes {
-            let pid = app.processIdentifier();
+        for process in processes {
+            let pid = process.pid;
+            let app = &process.application;
             if listed.contains(&pid) {
                 continue;
             }

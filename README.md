@@ -48,19 +48,7 @@ open dist
 
 The default command creates an ad hoc signed build for local use. No Apple account or signing secret is needed. The build uses `target-cpu=native`, so build on the Mac where you intend to run it. The repository contains no signed app bundle or notarized installer.
 
-<details>
-<summary>Optional local signing and upgrades</summary>
-
-If you have a local development identity, you can use it explicitly for repeat builds.
-
-```sh
-ALT_TAB_SIGN_IDENTITY="Apple Development" cargo app-package
-codesign --verify --strict --verbose=2 "dist/AltTab Studio.app"
-```
-
-Keep the identity on your Mac. Changing the signature can cause macOS to ask for permission again. Replace the copy in Applications after quitting it. Running two copies can cause shortcut conflicts.
-
-</details>
+Changing the signature can cause macOS to ask for permission again. Keep only one copy running to avoid shortcut conflicts.
 
 ## Permissions and privacy
 
