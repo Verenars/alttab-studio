@@ -36,7 +36,7 @@ jobs:
 
   macos:
     name: macOS workspace
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,42 +46,44 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --component clippy --no-self-update
           rustup default stable
+      - name: Select a compatible macOS SDK
+        shell: bash
+        run: |
+          test "$(uname -m)" = arm64
+          minimum=$(plutil -extract LSMinimumSystemVersion raw assets/Info.plist)
+          sdk_version() { xcrun --sdk macosx --show-sdk-version; }
+          compatible() {
+            [[ "$(printf '%s\n' "$minimum" "$1" | sort -V | head -n 1)" == "$minimum" ]]
+          }
+          if ! compatible "$(sdk_version)"; then
+            export DEVELOPER_DIR="/Applications/Xcode_$minimum.app/Contents/Developer"
+            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          fi
+          sdk=$(sdk_version)
+          echo "macOS $(sw_vers -productVersion), SDK $sdk, app target $minimum"
+          compatible "$sdk"
       - run: cargo check --workspace --locked --all-targets
       - run: cargo clippy --workspace --locked --all-targets -- -D warnings
       - run: cargo doc --workspace --locked --no-deps
-      - name: Check native test and packaging prerequisites
-        id: host
-        shell: bash
-        run: |
-          os=$(sw_vers -productVersion)
-          sdk=$(xcrun --sdk macosx --show-sdk-version)
-          minimum=$(plutil -extract LSMinimumSystemVersion raw assets/Info.plist)
-          meets_minimum() {
-            awk -v version="$1" -v minimum="$minimum" 'BEGIN {
-              split(version, v, "[.]")
-              split(minimum, m, "[.]")
-              for (i = 1; i <= 3; ++i) {
-                if (v[i]+0 != m[i]+0) exit (v[i]+0 < m[i]+0)
-              }
-            }'
-          }
-          if [[ "$(uname -m)" == arm64 ]] && meets_minimum "$os" && meets_minimum "$sdk"; then
-            echo 'native=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'native=false' >> "$GITHUB_OUTPUT"
-            echo "::notice::Native tests and packaging skipped on macOS $os with SDK $sdk. They require Apple silicon and macOS/SDK $minimum or later."
-            echo "Skipped native tests and packaging. macOS $os / SDK $sdk / $(uname -m)." >> "$GITHUB_STEP_SUMMARY"
-          fi
+      # Only the tests and the packaging tool execute on the hosted Mac.
       - name: Run the full test suite
-        if: steps.host.outputs.native == 'true'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "27.0"
         run: |
           cargo test --workspace --locked
           cargo test --workspace --locked --release
       - name: Build and verify the local app
-        if: steps.host.outputs.native == 'true'
+        shell: bash
         env:
           ALT_TAB_SIGN_IDENTITY: '-'
         run: |
-          cargo app-package
-          plutil -lint "dist/AltTab Studio.app/Contents/Info.plist"
-          codesign --verify --strict --verbose=2 "dist/AltTab Studio.app"
+          MACOSX_DEPLOYMENT_TARGET=27.0 cargo build --locked -p alttab-tools --bin ats-package
+          # Use the workspace deployment target and a clean directory for the product.
+          CARGO_TARGET_DIR="$RUNNER_TEMP/app-target" ./target/debug/ats-package
+          app="dist/AltTab Studio.app"
+          plutil -lint "$app/Contents/Info.plist"
+          minimum=$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")
+          binary="$app/Contents/MacOS/AltTabStudio"
+          xcrun vtool -show-build "$binary"
+          test "$(xcrun vtool -show-build "$binary" | awk '$1 == "minos" {print $2}')" = "$minimum"
+          codesign --verify --strict --verbose=2 "$app"

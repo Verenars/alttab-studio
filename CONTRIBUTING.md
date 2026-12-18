@@ -29,7 +29,9 @@ cargo app-package
 codesign --verify --strict --verbose=2 "dist/AltTab Studio.app"
 ```
 
-The [CI workflow](.github/workflows/ci.yml) checks the core on Linux and type-checks the workspace on macOS. Native tests and packaging run when the hosted Mac has a compatible processor, OS and SDK. Check the job summary for skips. The workflow uses ad hoc signing and does not publish an app.
+The [CI workflow](.github/workflows/ci.yml) checks the portable crates on Linux and runs the full debug and release suites on an Apple silicon Mac. The tests and packaging tool target macOS 27.0 so they can run on the hosted machine. Keep unit tests independent of live Accessibility grants and symbols introduced after the host OS.
+
+CI builds the app separately with the workspace deployment target and a compatible SDK. It checks the executable’s minimum OS against the bundle and verifies the ad hoc signature. It does not launch or publish the app. Test live permission prompts on a supported Mac.
 
 For a manual smoke test, quit any other copy, open the local bundle and use two disposable documents. Check forward and reverse switching, Esc, search, restoring a minimized document and the hover controls in both layouts. Test reduced permissions if your change affects discovery or focus.
 

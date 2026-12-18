@@ -39,10 +39,14 @@ impl Scope {
     /// Check a process for discovery. Use [`check_action`] for a fresh check
     /// immediately before sending a command.
     pub fn permits(self, pid: i32) -> bool {
+        self.permits_with(pid, query_access)
+    }
+
+    fn permits_with(self, pid: i32, query: impl FnOnce(i32) -> bool) -> bool {
         match self {
             Self::All => external(pid),
             Self::None => false,
-            Self::Selected => check_action(pid),
+            Self::Selected => external(pid) && query(pid),
         }
     }
 }
@@ -55,9 +59,10 @@ fn external(pid: i32) -> bool {
 /// individual app. A targeted lookup covers both cases with one AX query.
 /// A process without a bundle ID can only be checked against global access.
 pub fn check_action(pid: i32) -> bool {
-    if !external(pid) {
-        return false;
-    }
+    external(pid) && query_access(pid)
+}
+
+fn query_access(pid: i32) -> bool {
     NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
         .and_then(|app| app.bundleIdentifier())
         .map_or_else(
@@ -74,11 +79,29 @@ mod tests {
     fn every_scope_excludes_invalid_pids_and_the_switcher_itself() {
         for pid in [-1, 0, std::process::id().cast_signed()] {
             for scope in [Scope::None, Scope::Selected, Scope::All] {
-                assert!(!scope.permits(pid));
+                let mut queried = false;
+                assert!(!scope.permits_with(pid, |_| {
+                    queried = true;
+                    true
+                }));
+                assert!(!queried);
             }
         }
+    }
+
+    #[test]
+    fn only_selected_scope_queries_the_target_and_uses_its_current_grant() {
         let other = if std::process::id() == 1 { 2 } else { 1 };
-        assert!(Scope::All.permits(other));
-        assert!(!Scope::None.permits(other));
+        for scope in [Scope::All, Scope::None, Scope::Selected] {
+            for grant in [true, false] {
+                let mut queried = None;
+                let allowed = scope.permits_with(other, |pid| {
+                    queried = Some(pid);
+                    grant
+                });
+                assert_eq!(queried, (scope == Scope::Selected).then_some(other));
+                assert_eq!(allowed, scope == Scope::All || queried.is_some() && grant);
+            }
+        }
     }
 }

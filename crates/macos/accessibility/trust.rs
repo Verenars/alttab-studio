@@ -27,22 +27,24 @@ pub fn trusted(prompt: bool) -> bool {
 /// Check global access. A positive `trusted(false)` alone can mean partial access.
 /// Only an explicit request for all applications should set `prompt` to true.
 pub fn all_allowed(prompt: bool) -> bool {
+    target_allowed(all_applications(), prompt)
+}
+
+fn all_applications() -> &'static CFString {
     // SAFETY: The SDK exports this immutable sentinel for the process lifetime.
-    target_allowed(unsafe { kAXTrustedCheckTargetAllApplications }, prompt)
+    unsafe { kAXTrustedCheckTargetAllApplications }
 }
 
 /// Check just one application. Never turn a missing or reserved identifier
 /// into a prompt for global access.
 pub fn bundle_allowed(bundle: &CFString, prompt: bool) -> bool {
-    if !valid_bundle(bundle) {
+    if !valid_bundle(bundle, all_applications()) {
         return false;
     }
     target_allowed(bundle, prompt)
 }
 
-fn valid_bundle(bundle: &CFString) -> bool {
-    // SAFETY: The SDK's immutable sentinel is a valid, process-lifetime CFString.
-    let all = unsafe { kAXTrustedCheckTargetAllApplications };
+fn valid_bundle(bundle: &CFString, all: &CFString) -> bool {
     bundle != all
         && bundle.length() > 0
         && bundle
@@ -72,19 +74,21 @@ mod tests {
 
     #[test]
     fn invalid_target_never_becomes_a_global_check() {
+        // An otherwise valid identifier exercises the reserved-value check
+        // independently of the spelling or availability of Apple's constant.
+        let reserved = CFString::from_str("org.example.reserved");
         for bundle in [
             "",
             " ",
             "*",
             "com.apple.Finder\0",
             "com.apple.Finder,com.apple.Safari",
+            "org.example.reserved",
         ] {
-            assert!(!valid_bundle(&CFString::from_str(bundle)));
+            assert!(!valid_bundle(&CFString::from_str(bundle), &reserved));
         }
-        // SAFETY: The SDK supplies an immutable process-lifetime CFString.
-        let sentinel = unsafe { kAXTrustedCheckTargetAllApplications };
-        assert!(!valid_bundle(sentinel));
-        assert!(valid_bundle(&CFString::from_str("com.apple.Finder")));
-        assert!(valid_bundle(&CFString::from_str("app.example.my-app42")));
+        for bundle in ["com.apple.Finder", "app.example.my-app42"] {
+            assert!(valid_bundle(&CFString::from_str(bundle), &reserved));
+        }
     }
 }
