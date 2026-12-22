@@ -7,13 +7,16 @@ mod input;
 mod pointer;
 mod render;
 mod switching;
+mod tracking;
+mod withdrawal;
 
 pub(crate) use commands::{command, sync_shortcuts};
 pub(crate) use input::input;
 pub(crate) use pointer::{
     end_tracking, on_toolbar, pointer_entered, pointer_exited, toolbar_action,
 };
-pub(crate) use switching::{ensure_panel_focus, lost_focus};
+pub(crate) use switching::{dismiss, ensure_panel_focus, lost_focus};
+pub(crate) use tracking::{activated, desktop_changed, return_focus, terminated};
 
 use crate::{
     session::Session,
@@ -22,15 +25,17 @@ use crate::{
 use alttab_core::History;
 use alttab_macos::{
     catalog,
+    focus::ClickObserver,
     hotkeys::{self, HotKeys},
     permissions::Scope,
     preferences::OptionKey as Pref,
 };
-use dispatch2::{DispatchQueue, DispatchQueueAttr, DispatchRetained};
+use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2::{MainThreadMarker, rc::Retained};
 use objc2_foundation::NSTimer;
 use std::{
     cell::RefCell,
+    collections::HashMap,
     sync::atomic::{AtomicU64, Ordering},
     time::Instant,
 };
@@ -38,19 +43,28 @@ use std::{
 struct Controller {
     mtm: MainThreadMarker,
     panel: Panel,
-    actions: DispatchRetained<DispatchQueue>,
+    /// Requests to each application. One can wait for a dialog of its target.
+    queues: HashMap<i32, DispatchRetained<DispatchQueue>>,
     menu: Menu,
     shortcuts: HotKeys,
     history: History,
+    /// The application in use, even while one of our own dialogs is active.
+    external: i32,
     icons: Icons,
     active: Option<Session>,
+    /// Ended before the highlighted application had answered.
+    settling: Option<Session>,
+    /// The generation that began when the panel closed without a choice.
+    idle: Option<u64>,
     timer: Option<Retained<NSTimer>>,
+    /// Present while the panel can outlast a loss of focus. It then closes when
+    /// the user clicks in another application.
+    clicks: Option<ClickObserver>,
     trace: bool,
 }
 
 thread_local! {
     static STATE: RefCell<Option<Controller>> = const { RefCell::new(None) };
-    static AFTER_UPDATE: RefCell<Vec<Box<dyn FnOnce()>>> = const { RefCell::new(Vec::new()) };
 }
 
 // Starting and finishing each advance the generation. Background workers can
@@ -65,16 +79,6 @@ fn advance_generation() -> u64 {
     GENERATION.fetch_add(1, Ordering::AcqRel).wrapping_add(1)
 }
 
-/// AppKit runs a nested event loop for modal alerts. Release the controller
-/// first so that activation and focus callbacks can still update its state.
-pub(crate) fn after_update(action: impl FnOnce() + 'static) {
-    if STATE.with(|state| state.try_borrow().is_ok()) {
-        action();
-    } else {
-        AFTER_UPDATE.with_borrow_mut(|queue| queue.push(Box::new(action)));
-    }
-}
-
 /// AppKit can synchronously send a resign notification during orderOut:.
 /// Ignore nested updates and report false for nested hit tests.
 fn update<R: Default>(f: impl FnOnce(&mut Controller) -> R) -> R {
@@ -82,17 +86,12 @@ fn update<R: Default>(f: impl FnOnce(&mut Controller) -> R) -> R {
         let Ok(mut state) = state.try_borrow_mut() else {
             return R::default();
         };
-        let result = state.as_mut().map_or_else(R::default, f);
-        drop(state);
-        for action in AFTER_UPDATE.take() {
-            action();
-        }
-        result
+        state.as_mut().map_or_else(R::default, f)
     })
 }
 
 pub(crate) fn start(mtm: MainThreadMarker, show: bool, trace: bool) -> Result<(), String> {
-    let mut shortcuts = hotkeys::register(switching::shortcut)?;
+    let mut shortcuts = hotkeys::register(switching::hotkey)?;
     let same = !Pref::DisableSameApp.enabled() && Scope::current() != Scope::None;
     if let Err(error) = shortcuts.set_same_app_enabled(same) {
         eprintln!("{error}");
@@ -118,12 +117,16 @@ pub(crate) fn start(mtm: MainThreadMarker, show: bool, trace: bool) -> Result<()
         mtm,
         shortcuts,
         history: History::default(),
+        external: 0,
         icons: Icons::default(),
         menu,
         panel: Panel::new(mtm),
-        actions: DispatchQueue::new("com.local.alttabstudio.actions", DispatchQueueAttr::SERIAL),
+        queues: HashMap::new(),
         timer: None,
+        clicks: None,
         active: None,
+        settling: None,
+        idle: None,
         trace,
     };
     // An immediate --show already needs a fresh list. Avoid competing with it.
@@ -136,10 +139,6 @@ pub(crate) fn start(mtm: MainThreadMarker, show: bool, trace: bool) -> Result<()
         DispatchQueue::main().exec_async(|| switching::shortcut(0));
     }
     Ok(())
-}
-
-pub(crate) fn activated(pid: i32) {
-    update(|app| app.history.activated(pid));
 }
 
 /// The explicit --diagnose path runs before the UI or hotkeys are installed.
@@ -168,28 +167,7 @@ pub(crate) fn diagnose() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{STATE, after_update, update};
-    use std::{cell::Cell, rc::Rc};
-
-    #[test]
-    fn nested_updates_do_not_show_a_prompt_while_state_is_borrowed() {
-        let shown = Rc::new(Cell::new(false));
-        let flag = Rc::clone(&shown);
-        STATE.with(|state| {
-            let _borrow = state.borrow_mut();
-            after_update(move || {
-                assert!(STATE.with(|s| s.try_borrow_mut().is_ok()));
-                flag.set(true);
-            });
-            update(|_| ());
-            assert!(!shown.get());
-        });
-        update(|_| ());
-        assert!(shown.get());
-        let immediate = Rc::clone(&shown);
-        after_update(move || immediate.set(false));
-        assert!(!shown.get());
-    }
+    use super::{STATE, update};
 
     #[test]
     fn hit_test_declines_before_start_and_during_reentrant_updates() {

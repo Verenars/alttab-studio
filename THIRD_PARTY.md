@@ -28,7 +28,7 @@ Each crate links to the source for the version in [Cargo.lock](Cargo.lock). Lice
 | Crate | Version | License expression |
 | --- | --- | --- |
 | [bitflags](https://docs.rs/crate/bitflags/2.13.2/source/) | 2.13.2 | `MIT OR Apache-2.0` |
-| [libc](https://docs.rs/crate/libc/0.2.191/source/) | 0.2.191 | `MIT OR Apache-2.0` |
+| [libc](https://docs.rs/crate/libc/0.2.192/source/) | 0.2.192 | `MIT OR Apache-2.0` |
 | [objc2-encode](https://docs.rs/crate/objc2-encode/4.1.0/source/) | 4.1.0 | `MIT` |
 | [objc2-io-surface](https://docs.rs/crate/objc2-io-surface/0.3.2/source/) | 0.3.2 | `Zlib OR Apache-2.0 OR MIT` |
 | [objc2-security](https://docs.rs/crate/objc2-security/0.3.2/source/) | 0.3.2 | `Zlib OR Apache-2.0 OR MIT` |

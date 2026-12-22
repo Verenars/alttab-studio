@@ -18,6 +18,18 @@ The [benchmark](../crates/tools/bench.rs) uses synthetic windows and performs on
 
 Ordering checksums and search match counts agreed across all three versions. Repeated search in 1.4.1 took 3.9% to 7.2% longer per key than in 1.4.0 in this run. The ordering improvement does not apply to every operation. [Raw CPU samples](siralama-1.4.1.csv)
 
+### Ordering in 1.5.0
+
+Version 1.5.0 replaces the ordering rules. It follows the system's front-to-back order within an app and dates every window lying above a recorded one, so the result differs from 1.4.2 by design. That costs more CPU time. The values are medians across 36 runs per version, alternating which one ran first.
+
+| Windows | Ordering, 1.4.2 → 1.5.0 | First search key | Repeated search key |
+| ---: | ---: | ---: | ---: |
+| 12 | 76.7 → 167.9 ns | 861.0 → 1,013.1 ns | 79.6 → 78.3 ns |
+| 48 | 272.6 → 1,254.6 ns | 3,276.0 → 4,063.6 ns | 186.2 → 181.4 ns |
+| 192 | 1,502.6 → 5,710.6 ns | 13,075.0 → 15,918.7 ns | 592.9 → 581.6 ns |
+
+Ordering runs once per switch, next to a window list request that took about 170 µs on this machine. The first search key prepares the text of all windows and now recognizes more accents. Search match counts are identical. The ordering checksums differ because the rules do. [Raw CPU samples](siralama-1.5.0.csv)
+
 ## Panel readiness
 
 For each version, six new processes opened the panel once and reopened it four more times. The test used the macOS reopen command on locally signed bundles with previews enabled in normal mode. The first request was sent about 630 ms after process startup. The app could prepare icons during this interval.
@@ -46,6 +58,32 @@ The first two tests alternated builds and used six first openings and 48 repeats
 
 Median time outside the focus step fell in both layouts. Normal repeat medians still rose in all three tests. AppKit's focus time varied enough that neither layout consistently met a 3.47 ms target. Registering observers and preparing six empty cards also adds work at process startup, outside the timer.
 
+### Windows on other desktops in 1.5.0
+
+WindowServer has to be asked about each window on another desktop separately, because its combined answer also contains closed and hidden windows. The app sends up to four of these requests at a time while the panel takes the keyboard.
+
+The test had one window in full screen and 18 others on the desktop behind it. It opened the panel with Option+Tab and dismissed it with Esc, in two runs of 20 repeated openings per setting, alternating the setting.
+
+| Windows on other desktops | Median | p95 | Slowest |
+| --- | ---: | ---: | ---: |
+| In the list | 7.15 ms | 9.07 ms | 11.35 ms |
+| Left out | 6.77 ms | 9.22 ms | 9.60 ms |
+
+Sending the same requests one after another had a median of 7.36 ms and a p95 of 17.22 ms across three such runs.
+
+### Dialogs in 1.5.0
+
+To WindowServer a save dialog or popover is a window like any other. If a visible window could be one, the app asks its owner for a list of its windows while the panel takes the keyboard. It does not ask about windows that the owner has listed before, and it waits no longer than 25 ms for all answers together.
+
+The test opened the panel with Option+Tab and dismissed it with Esc, with three documents of a test app on the desktop. It took 30 repeated openings per setting, in six rounds that alternated which setting came first.
+
+| Dialog on one of the documents | Median | p95 | Slowest |
+| --- | ---: | ---: | ---: |
+| Open | 4.34 ms | 5.97 ms | 6.32 ms |
+| None | 1.77 ms | 2.71 ms | 3.19 ms |
+
+The dialog of a slower app keeps its card. With a test app that took 20 ms to describe each of its six windows, the question ended after 26 ms (median of 20 times, slowest 28 ms).
+
 ## Repeat a local panel check
 
 Build with `cargo app-package` on a supported Mac. Quit other copies and start the bundle from a terminal.
@@ -56,4 +94,4 @@ Build with `cargo app-package` on a supported Mac. Quit other copies and start t
 
 Use the menu to open the panel, dismiss it with Esc and repeat. Record the first `ordered in` time separately. Check `panel_key_visible=true` and compare the `phases_us` fields across runs. For shortcut tests, record those in a separate series. A terminal launch may have different permissions from launching the installed bundle through Finder. Keep raw logs private.
 
-The samples through 1.4.1 predate the first public source snapshot. The repository contains the current benchmark and source, without the older executables or local test driver.
+The panel samples through 1.4.1 predate the first public source snapshot. The repository contains the current benchmark and source, without the older executables or local test driver.

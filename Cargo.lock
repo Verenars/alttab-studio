@@ -4,11 +4,11 @@ version = 4
 
 [[package]]
 name = "alttab-core"
-version = "1.4.2"
+version = "1.5.0"
 
 [[package]]
 name = "alttab-macos"
-version = "1.4.2"
+version = "1.5.0"
 dependencies = [
  "alttab-core",
  "block2",
@@ -25,7 +25,7 @@ dependencies = [
 
 [[package]]
 name = "alttab-studio"
-version = "1.4.2"
+version = "1.5.0"
 dependencies = [
  "alttab-core",
  "alttab-macos",
@@ -40,7 +40,7 @@ dependencies = [
 
 [[package]]
 name = "alttab-tools"
-version = "1.4.2"
+version = "1.5.0"
 dependencies = [
  "alttab-core",
 ]
@@ -72,9 +72,9 @@ dependencies = [
 
 [[package]]
 name = "libc"
-version = "0.2.191"
+version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "objc2"
@@ -92,6 +92,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c"
 dependencies = [
  "bitflags",
+ "block2",
  "libc",
  "objc2",
  "objc2-core-foundation",

@@ -1,6 +1,7 @@
 //! Resolve CG metadata against AX candidates without querying another process.
 
 use super::{Action, AxWindow, valid_frame};
+use alttab_core::same_frame;
 
 pub(super) fn choose<'a, T>(
     entries: &'a [(AxWindow, T)],
@@ -12,18 +13,9 @@ pub(super) fn choose<'a, T>(
     if !valid_frame(bounds) {
         return None;
     }
-    let unique = |test: &dyn Fn(&AxWindow) -> bool| {
-        let mut matches = entries.iter().filter(|(w, _)| test(w));
-        let first = matches.next()?;
-        matches.next().is_none().then_some(first)
-    };
-    // Allow at most one point of fractional rounding between CG and AX.
-    let same_frame = |w: &AxWindow| {
-        w.bounds
-            .iter()
-            .zip(bounds)
-            .all(|(x, y)| (x - y).abs() <= 1.0)
-    };
+    let unique =
+        |test: &dyn Fn(&AxWindow) -> bool| super::unique(entries.iter().filter(|(w, _)| test(w)));
+    let same_frame = |w: &AxWindow| same_frame(w.bounds, bounds);
     let same_title = |w: &AxWindow| !title.is_empty() && w.title == title;
     let matching = |w: &AxWindow| same_frame(w) && (title.is_empty() || same_title(w));
     let exact = unique(&|w| w.minimized == was_minimized && matching(w));

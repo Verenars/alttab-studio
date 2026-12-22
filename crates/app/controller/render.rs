@@ -2,8 +2,11 @@
 //! the originating switch is current.
 
 use super::{Controller, generation, update};
-use crate::{session::Session, ui::icons::Icons};
-use alttab_macos::{accessibility, catalog, permissions, preview};
+use crate::{
+    session::{Session, ask},
+    ui::icons::Icons,
+};
+use alttab_macos::{catalog, preview};
 use dispatch2::{DispatchQoS, DispatchQueue, GlobalQueueIdentifier};
 use objc2::{AnyThread, MainThreadMarker};
 use objc2_app_kit::NSImage;
@@ -77,7 +80,7 @@ impl Controller {
 }
 
 fn request_previews(session: &mut Session) {
-    let ids = session.visible_ids();
+    let (ids, scope) = session.wanted_previews();
     if ids == session.requested {
         return;
     }
@@ -98,6 +101,7 @@ fn request_previews(session: &mut Session) {
         session.generation,
         needed,
         session.resolution,
+        scope,
         preview_ready,
     );
 }
@@ -140,24 +144,22 @@ pub(super) fn load_metadata(session: &Session, mtm: MainThreadMarker) {
         return;
     }
     let requested = session.generation;
+    let reach = session.reach();
+    let include_windowless = session.include_windowless;
     let qos = GlobalQueueIdentifier::QualityOfService(DispatchQoS::UserInitiated);
     DispatchQueue::global_queue(qos).exec_async(move || {
         for (pid, app_name) in targets {
             if generation() != requested {
                 break;
             }
-            if permissions::check_action(pid)
-                && let Ok(windows) = accessibility::windows(pid)
-            {
+            if let Some(windows) = ask(pid, reach, include_windowless) {
                 DispatchQueue::main().exec_async(move || {
                     update(|app| {
-                        if let Some(session) = &mut app.active
-                            && session.generation == requested
-                            && session.enrich(pid, &app_name, windows, &app.history)
-                        {
-                            app.render();
-                        }
-                    })
+                        app.change(|session, history| {
+                            session.generation == requested
+                                && session.enrich(pid, &app_name, windows, history)
+                        });
+                    });
                 });
             }
         }

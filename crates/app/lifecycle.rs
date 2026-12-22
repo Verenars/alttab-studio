@@ -34,7 +34,7 @@ define_class!(
         #[unsafe(method(applicationDidChangeScreenParameters:))]
         fn displays_changed(&self, _: &NSNotification) {
             // The old card coordinates must never target a different display.
-            controller::lost_focus();
+            controller::dismiss();
         }
     }
 );

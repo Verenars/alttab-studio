@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use alttab_core::{Deck, Entry, History, Window};
+use alttab_core::{Deck, Entry, History, State, Window};
 use std::hint::black_box;
 use std::time::Instant;
 
@@ -33,8 +33,7 @@ fn windows(n: usize) -> Vec<Entry> {
                 bounds: [i as f64 * 8., 0., 880., 560.],
             },
             screen: i % 2,
-            minimized: false,
-            hidden: false,
+            state: State::Visible,
         })
         .collect()
 }
@@ -77,7 +76,7 @@ fn main() {
             // Reverse the snapshot each time to avoid repeatedly sorting an
             // already ordered list. Both revisions include this small cost.
             entries.reverse();
-            history.sort(black_box(&mut entries), 100, false);
+            history.sort(black_box(&mut entries), 100, |_| false);
             black_box(&entries);
         });
         let order = entries

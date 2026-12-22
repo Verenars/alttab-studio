@@ -49,5 +49,6 @@
 /docs/mimari-*.md
 /docs/performans.md
 !/docs/siralama-1.4.1.csv
+!/docs/siralama-1.5.0.csv
 !/docs/panel-1.4.1.csv
 !/docs/baslangic-1.4.1.csv

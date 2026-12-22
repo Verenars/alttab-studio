@@ -6,9 +6,10 @@ use crate::{
     keys::Key,
     ui::{context_menu, toolbar::Selection},
 };
-use alttab_core::Deck;
+use alttab_core::{Deck, Entry};
 use alttab_macos::accessibility::Action;
-use objc2_app_kit::NSEvent;
+use objc2::{Message, rc::Retained};
+use objc2_app_kit::{NSEvent, NSView};
 use objc2_foundation::NSPoint;
 use std::{
     ops::Range,
@@ -32,6 +33,9 @@ pub(crate) fn on_toolbar(mut point: NSPoint) -> bool {
         let Some(session) = &mut app.active else {
             return false;
         };
+        if session.just_shifted(Instant::now()) {
+            return false;
+        }
         point.y = session.grid.height - point.y;
         if let Some(row) = app.panel.toolbar.row
             && row.hit(point)
@@ -70,6 +74,23 @@ pub(crate) fn toolbar_action(key: Key) {
     });
 }
 
+/// A right-clicked card and what its native menu needs to know about it.
+pub(super) struct Choice {
+    view: Retained<NSView>,
+    generation: u64,
+    selected: Selection,
+    entry: Entry,
+    grouped: bool,
+}
+
+impl Choice {
+    /// Returns when the menu closes. Nothing may borrow the controller here.
+    pub(super) fn run(self, event: &NSEvent) {
+        let key = context_menu::show(&self.view, event, &self.entry, self.grouped);
+        update(|app| app.choose(self.generation, self.selected, key));
+    }
+}
+
 fn tracked_position(deck: &Deck, mut page: Range<usize>, selected: Selection) -> Option<usize> {
     let entry = deck.entries().get(selected.index)?;
     if selected != Selection::new(selected.index, entry) {
@@ -89,26 +110,49 @@ impl Controller {
         }
     }
 
-    pub(super) fn context_menu(&mut self, event: &NSEvent) {
-        let Some(session) = &mut self.active else {
-            return;
-        };
+    pub(super) fn right_click(&mut self, event: &NSEvent) -> Option<Choice> {
+        let session = self.active.as_mut()?;
+        if session.just_shifted(Instant::now()) {
+            return None;
+        }
         let range = session.range();
-        let Some(slot) = session.grid.hit(event.locationInWindow(), range.len()) else {
-            return;
-        };
+        let slot = session.grid.hit(event.locationInWindow(), range.len())?;
         session.navigated = true;
         session.deck.select(range.start + slot);
-        let Some(entry) = session.deck.current().cloned() else {
+        let choice = Choice {
+            view: self.panel.view().retain(),
+            generation: session.generation,
+            selected: Selection::new(
+                session.deck.matches()[range.start + slot],
+                session.deck.current()?,
+            ),
+            entry: session.deck.current()?.clone(),
+            grouped: session.ax && !session.can_manage(),
+        };
+        session.choosing = true;
+        self.render();
+        Some(choice)
+    }
+
+    fn choose(&mut self, generation: u64, selected: Selection, key: Key) {
+        let Some(session) = self
+            .active
+            .as_mut()
+            .filter(|session| session.generation == generation)
+        else {
             return;
         };
-        let grouped = session.ax && !session.can_manage();
-        self.render();
-        let key = context_menu::show(self.panel.view(), event, &entry, grouped);
-        if key == Key::Ignore {
-            self.finish(None);
-        } else {
+        session.choosing = false;
+        // Window information may have moved the card or replaced it.
+        let cards = 0..session.deck.matches().len();
+        if key != Key::Ignore
+            && let Some(position) = tracked_position(&session.deck, cards, selected)
+        {
+            session.deck.select(position);
             self.key(key);
+            self.focus_panel();
+        } else {
+            self.finish(None);
         }
     }
 
@@ -116,6 +160,9 @@ impl Controller {
         let Some(session) = &mut self.active else {
             return;
         };
+        if clicked && session.just_shifted(Instant::now()) {
+            return;
+        }
         let range = session.range();
         if !clicked && session.pressed.is_none() {
             self.panel.toolbar.update(session.hovered(location));
@@ -126,7 +173,7 @@ impl Controller {
         let next = range.start + slot;
         if !clicked
             && (session.holding
-                || session.deck.cursor() == next
+                || session.deck.selected() == Some(next)
                 || session.began.elapsed() < Duration::from_millis(110))
         {
             return;
@@ -163,8 +210,8 @@ impl Controller {
 
 #[cfg(test)]
 mod tests {
-    use super::{Deck, Selection, tracked_position};
-    use alttab_core::{Entry, Window};
+    use super::{Deck, Entry, Selection, tracked_position};
+    use alttab_core::{State, Window};
 
     #[test]
     fn tracked_click_follows_its_window_but_never_a_replacement() {
@@ -177,8 +224,7 @@ mod tests {
                 bounds: [0.; 4],
             },
             screen: 0,
-            hidden: false,
-            minimized: false,
+            state: State::Visible,
         };
         let first = entry.clone();
         entry.window.id = 2;

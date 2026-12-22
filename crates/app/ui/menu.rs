@@ -1,7 +1,7 @@
 //! The status item owns the entire settings and permissions UI.
 use crate::controller;
 use alttab_macos::{
-    catalog,
+    catalog, hotkeys,
     permissions::Scope,
     preferences::{self, OptionKey},
 };
@@ -26,6 +26,7 @@ pub(crate) enum Command {
     SameApp,
     Previews,
     Minimized,
+    OtherDesktops,
     Accessibility,
     AllApps,
     Capture,
@@ -51,6 +52,7 @@ impl Command {
             SameApp,
             Previews,
             Minimized,
+            OtherDesktops,
             Accessibility,
             AllApps,
             Capture,
@@ -88,6 +90,11 @@ define_class!(
     }
 );
 
+/// The input source can change while the app is running.
+fn same_app_title(mtm: MainThreadMarker) -> String {
+    format!("Aynı uygulamada geçiş     ⌥ {}", hotkeys::same_app_key(mtm))
+}
+
 fn refresh_items(menu: &NSMenu) {
     let scope = Scope::current();
     let ax = scope != Scope::None;
@@ -96,6 +103,9 @@ fn refresh_items(menu: &NSMenu) {
     }
     if let Some(row) = menu.itemWithTag(Command::AllApps as isize) {
         row.setHidden(scope == Scope::All);
+    }
+    if let Some(row) = menu.itemWithTag(Command::SameApp as isize) {
+        row.setTitle(&NSString::from_str(&same_app_title(menu.mtm())));
     }
     let same = controller::sync_shortcuts(ax);
     for (tag, value) in [
@@ -113,8 +123,10 @@ fn refresh_items(menu: &NSMenu) {
         item.setEnabled(!compact);
         item.setState(isize::from(!compact && OptionKey::Previews.enabled()));
     }
-    if let Some(item) = menu.itemWithTag(Command::Windowless as isize) {
-        item.setEnabled(ax);
+    for command in [Command::Windowless, Command::OtherDesktops] {
+        if let Some(item) = menu.itemWithTag(command as isize) {
+            item.setEnabled(ax);
+        }
     }
     if let Some(item) = menu.itemWithTag(Command::Group as isize) {
         item.setEnabled(ax);
@@ -224,6 +236,11 @@ impl Menu {
                 OptionKey::IncludeMinimized,
             ),
             (
+                "Diğer masaüstlerindeki pencereleri göster",
+                OtherDesktops,
+                OptionKey::IncludeOtherDesktops,
+            ),
+            (
                 "Gizli uygulamaları göster",
                 Hidden,
                 OptionKey::IncludeHidden,
@@ -238,7 +255,7 @@ impl Menu {
         }
         line();
         section("Sistem");
-        item("Aynı uygulamada geçiş     ⌥ `", SameApp, same);
+        item(&same_app_title(mtm), SameApp, same);
         let privacy = submenu("macOS izinleri");
         let scope = Scope::current();
         add(&privacy, scope.label(), Accessibility, scope != Scope::None);

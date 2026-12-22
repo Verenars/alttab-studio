@@ -1,6 +1,6 @@
 //! Status menu actions. Only explicit user commands may request permission.
 
-use super::{Controller, update};
+use super::{Controller, tracking, update};
 use crate::ui::{dialogs, menu::Command};
 use alttab_macos::{
     accessibility, catalog,
@@ -11,9 +11,7 @@ use objc2_app_kit::NSApplication;
 
 pub(crate) fn sync_shortcuts(ax: bool) -> bool {
     update(|app| {
-        let _ = app
-            .shortcuts
-            .set_same_app_enabled(ax && !Pref::DisableSameApp.enabled());
+        app.sync_same_app(ax);
         app.shortcuts.same_app_available()
     })
 }
@@ -23,6 +21,17 @@ pub(crate) fn command(command: Command) {
 }
 
 impl Controller {
+    /// Permissions may change while the app is running. The menu shows whether
+    /// the shortcut works, so a collision needs no alert here.
+    pub(super) fn sync_same_app(&mut self, ax: bool) {
+        let enabled = ax && !Pref::DisableSameApp.enabled();
+        if let Err(error) = self.shortcuts.set_same_app_enabled(enabled)
+            && self.trace
+        {
+            eprintln!("{error}");
+        }
+    }
+
     fn run_command(&mut self, command: Command) {
         let mtm = self.mtm;
         match command {
@@ -55,6 +64,10 @@ impl Controller {
             Command::Screen => Pref::CurrentScreen.toggle(),
             Command::Group => Pref::GroupApps.toggle(),
             Command::Minimized => Pref::IncludeMinimized.toggle(),
+            Command::OtherDesktops => {
+                Pref::IncludeOtherDesktops.toggle();
+                tracking::desktop_changed();
+            }
             Command::SameApp => {
                 if Scope::current() == Scope::None {
                     dialogs::guide(mtm, None);

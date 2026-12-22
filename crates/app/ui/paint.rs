@@ -4,6 +4,7 @@ mod tile;
 mod widgets;
 
 use super::layout::{Grid, rect};
+use alttab_core::State;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSBezierPath, NSColor, NSImage, NSLineBreakMode, NSTextAlignment, NSView};
 use objc2_foundation::{NSRect, NSString};
@@ -14,8 +15,7 @@ use widgets::{Label, Picture};
 pub(crate) struct Card {
     pub(crate) app: String,
     pub(crate) detail: String,
-    pub(crate) minimized: bool,
-    pub(crate) hidden: bool,
+    pub(crate) state: State,
     pub(crate) icon: Option<Retained<NSImage>>,
     pub(crate) preview: Option<Retained<NSImage>>,
 }
@@ -26,9 +26,19 @@ pub(crate) struct Page {
     pub(crate) query: String,
     pub(crate) cards: Vec<Card>,
     pub(crate) index: usize,
+    /// False right after a card has left the panel, until the next step.
+    pub(crate) highlighted: bool,
     pub(crate) total: usize,
     pub(crate) holding: bool,
     pub(crate) searching: bool,
+}
+
+impl Page {
+    /// Slot of the highlighted card on this page.
+    pub(crate) fn selected_slot(&self) -> Option<usize> {
+        Some(self.index % self.grid.capacity)
+            .filter(|&slot| self.highlighted && slot < self.cards.len())
+    }
 }
 
 pub(crate) fn background(area: NSRect, selected: bool) {
@@ -56,6 +66,7 @@ struct Symbols {
     search: Option<Retained<NSImage>>,
     minimized: Option<Retained<NSImage>>,
     hidden: Option<Retained<NSImage>>,
+    away: Option<Retained<NSImage>>,
 }
 
 impl Symbols {
@@ -71,16 +82,16 @@ impl Symbols {
             search: symbol("magnifyingglass", "Ara"),
             minimized: symbol("minus.rectangle", "Küçültüldü"),
             hidden: symbol("eye.slash", "Gizli"),
+            away: symbol("arrow.up.forward.square", "Başka masaüstünde"),
         }
     }
 
     fn status(&self, card: &Card) -> Option<&NSImage> {
-        if card.hidden {
-            self.hidden.as_deref()
-        } else if card.minimized {
-            self.minimized.as_deref()
-        } else {
-            None
+        match card.state {
+            State::Hidden => self.hidden.as_deref(),
+            State::Minimized => self.minimized.as_deref(),
+            State::Away => self.away.as_deref(),
+            State::Visible | State::Windowless => None,
         }
     }
 }
@@ -88,7 +99,7 @@ impl Symbols {
 /// Distinguish same-app documents even when the search field occupies the footer.
 fn compact_caption(cards: &[Card], slot: usize) -> &str {
     let card = &cards[slot];
-    if !card.hidden
+    if card.state != State::Hidden
         && !card.detail.is_empty()
         && cards
             .iter()
@@ -118,13 +129,20 @@ fn query_text(query: &str) -> &str {
     }
 }
 
+/// Shown instead of a highlight: nothing opens until the user moves on.
+const NEXT: &str = "⇥  Sonraki";
+
 fn hint(page: &Page) -> String {
     if page.searching || page.total > page.grid.capacity {
         if page.total == 0 {
             "0 sonuç".into()
+        } else if !page.highlighted {
+            format!("– / {}", page.total)
         } else {
             format!("{} / {}", (page.index + 1).min(page.total), page.total)
         }
+    } else if !page.highlighted && page.total > 0 {
+        NEXT.into()
     } else if page.holding {
         "⌥S  Ara".into()
     } else {
@@ -182,7 +200,8 @@ impl Controls {
         self.message.erase();
     }
 
-    pub(crate) fn captions(&self, page: &Page, selected: usize) {
+    pub(crate) fn captions(&self, page: &Page) {
+        let selected = page.selected_slot();
         let (w, h) = (page.grid.width, page.grid.height);
         let compact = page.grid.compact;
         if self.searching.replace(page.searching) != page.searching {
@@ -198,8 +217,8 @@ impl Controls {
             if page.total <= page.grid.capacity {
                 self.hint.clear();
             }
-            if selected < page.cards.len() {
-                let detail = compact_detail(&page.cards, selected);
+            if !page.cards.is_empty() {
+                let detail = selected.map_or(NEXT, |slot| compact_detail(&page.cards, slot));
                 if page.total > page.grid.capacity {
                     self.hint
                         .show(&hint(page), rect(w - 83., h - 29., 66., 18.));
@@ -249,8 +268,7 @@ impl Controls {
 
     pub(crate) fn update(&mut self, view: &NSView, page: &Page) {
         let grid = page.grid;
-        let selected = page.index % grid.capacity;
-        self.captions(page, selected);
+        self.captions(page);
         while self.tiles.len() < page.cards.len() {
             self.tiles.push(Tile::new(view));
         }

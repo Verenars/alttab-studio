@@ -18,11 +18,7 @@ pub fn perform(
     current: impl Fn() -> bool,
 ) -> Result<(), String> {
     let pid = target.pid;
-    let entries = snapshot::read(
-        pid,
-        was_minimized || action != Action::Raise,
-        |w, element| (w, element),
-    )?;
+    let entries = snapshot::read(pid, was_minimized || action != Action::Raise)?;
     let (window, element) = choose(
         &entries,
         &target.title,
@@ -122,7 +118,7 @@ fn toggle_full_screen(window: &AXUIElement) -> Result<(), String> {
     set_animated_flag(window, "AXFullScreen", next)
 }
 
-fn flag(value: &CFType) -> Result<bool, String> {
+pub(super) fn flag(value: &CFType) -> Result<bool, String> {
     value
         .downcast_ref::<CFBoolean>()
         .map(CFBoolean::as_bool)
@@ -138,13 +134,22 @@ fn press_button(window: &AXUIElement, pid: i32, name: &'static str) -> Result<()
     if !flag(&enabled)? {
         return Err("Seçilen pencere düğmesi devre dışı.".into());
     }
-    // Closing a document may synchronously display a modal save dialog.
-    // Leave time for it, but never send a second press on a missing reply.
     allow_animation(&button)?;
-    invoke(&button, "AXPress")
+    // SAFETY: The button and the action CFString live through the call.
+    check_press(unsafe { button.perform_action(&CFString::from_static_str("AXPress")) })
 }
 
-fn set_flag(element: &AXUIElement, name: &'static str, value: bool) -> AXError {
+/// Closing a document may display a modal save dialog before replying. That
+/// dialog belongs to the app, so a missing reply after a valid press is no
+/// failure. Never press again: the window list shows whether it closed.
+fn check_press(status: AXError) -> Result<(), String> {
+    if status == AXError::CannotComplete {
+        return Ok(());
+    }
+    check(status)
+}
+
+pub(super) fn set_flag(element: &AXUIElement, name: &'static str, value: bool) -> AXError {
     // SAFETY: AXMain, AXMinimized and AXFullScreen accept live CFBoolean objects.
     unsafe { element.set_attribute_value(&CFString::from_static_str(name), CFBoolean::new(value)) }
 }
@@ -155,7 +160,7 @@ fn set_animated_flag(element: &AXUIElement, name: &'static str, value: bool) -> 
     check_write(status, value, || {
         // SAFETY: This is the same retained target. Limit the readback to a
         // normal query even if the previous write exhausted its longer timeout.
-        check(unsafe { element.set_messaging_timeout(QUERY_TIMEOUT) })?;
+        check(unsafe { element.set_messaging_timeout(QUERY_TIMEOUT.as_secs_f32()) })?;
         let actual = attribute(element, name)?;
         flag(&actual)
     })
@@ -174,7 +179,7 @@ fn check_write(
     check(status)
 }
 
-fn invoke(element: &AXUIElement, name: &'static str) -> Result<(), String> {
+pub(super) fn invoke(element: &AXUIElement, name: &'static str) -> Result<(), String> {
     // SAFETY: The AX element and action CFString live through the call.
     check(unsafe { element.perform_action(&CFString::from_static_str(name)) })
 }
@@ -250,6 +255,20 @@ mod tests {
         assert_eq!(flag(CFBoolean::new(true)), Ok(true));
         assert_eq!(flag(CFBoolean::new(false)), Ok(false));
         assert!(flag(&CFString::from_str("false")).is_err());
+    }
+
+    #[test]
+    fn a_save_dialog_that_delays_the_reply_is_not_an_error() {
+        for status in [AXError::Success, AXError::CannotComplete] {
+            assert!(check_press(status).is_ok());
+        }
+        for status in [
+            AXError::APIDisabled,
+            AXError::InvalidUIElement,
+            AXError::ActionUnsupported,
+        ] {
+            assert_eq!(check_press(status), check(status));
+        }
     }
 
     #[test]

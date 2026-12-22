@@ -13,7 +13,7 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-Hold **⌥ Option** and press **Tab** to highlight the previous window. Keep pressing Tab to cycle, then release Option to switch. Windows minimized to the Dock stay in the list by default.
+Hold **⌥ Option** and press **Tab** to highlight the previous window. Keep pressing Tab to cycle, then release Option to switch. Minimized windows and windows on other desktops or in full screen are in the list by default.
 
 <p align="center">
   <img src="docs/normal.png" width="470" alt="Two demo windows in preview mode with per-window controls on the highlighted card">
@@ -23,9 +23,10 @@ The menu bar app uses AppKit and ships with a **Turkish interface**. The screens
 
 ## Features
 
-- **Window history** keeps the current window first and promotes recently selected windows. Switch between documents in one app or group cards by application.
-- **Search** matches app names and window titles. Typing `isigi` also finds `Işığı`.
-- **Window controls** appear when you hover over a card. Quit the app, close a window, minimize or restore it, or toggle full screen. Right-click for more actions. Force Quit requires confirmation and can discard unsaved work.
+- **Window history** lists windows by when you last used them, including the ones you reached with a click. Switch between documents in one app or group cards by application. Save dialogs and popovers count as a part of their window.
+- **Other desktops** are one step away. Select a window there or in full screen and macOS takes you to it. [What can be listed](#other-desktops)
+- **Search** matches app names and window titles and ignores accents. Typing `isigi` finds `Işığı` and `resume` finds `Résumé`.
+- **Window controls** appear when you hover over a card. Quit the app, close a window, minimize or restore it, or toggle full screen. Right-click for more actions. The panel stays open after closing, minimizing, hiding or quitting, so you can deal with several windows in a row. Force Quit requires confirmation and can discard unsaved work.
 - **Compact mode** keeps the controls and pauses previews. Limit the list to the display under the pointer or include hidden apps and apps without open windows.
 
 <p align="center">
@@ -60,18 +61,32 @@ Changing the signature can cause macOS to ask for permission again. Keep only on
 
 When access is limited, a restricted application may appear as one card. Restoring a specific minimized document requires access to that app. See [Apple’s explanation of per-app access](https://support.apple.com/en-us/149699).
 
-The app registers specific shortcuts. It requests still images for the visible page when previews are enabled and releases the images when the panel closes. Focus history holds at most 48 records in memory, with hashed titles. Preferences are stored in macOS user defaults. See [security and privacy](SECURITY.md) before sharing diagnostics.
+The app registers specific shortcuts. When another app or desktop comes up, it reads the visible windows once to learn which one is in front. It asks an app about its windows only if it does not recognize one of them. It requests still images for the visible page when previews are enabled and releases the images when the panel closes. Focus history holds at most 48 records in memory, with hashed titles. Preferences are stored in macOS user defaults. See [security and privacy](SECURITY.md) before sharing diagnostics.
+
+## Other desktops
+
+Cards of windows on another desktop or in full screen carry a square with an arrow. Switch to such a window before closing, minimizing or resizing it. Quitting and hiding the app work from every card.
+
+macOS tells other apps only about the main window of each app elsewhere. AltTab Studio adds the windows it has recognized on screen since it started. It looks for them when the panel opens and when another app or desktop comes up. Apart from the main windows, these can be missing until your next visit:
+
+- Windows on a desktop you have not visited yet.
+- Windows opened after the last look.
+- Windows of one app with the same position and size. Without screen recording access their titles are unknown, and nothing else tells them apart.
+
+The menu under **Pencere filtreleri** turns these windows off. An app that has no window on the current desktop then keeps a single card, like an app without windows.
+
+If the desktop does not change, check **When switching to an application, switch to a Space with open windows for the application** in **System Settings → Desktop & Dock**. It is on by default, and switching has only been tested that way.
 
 ## Shortcuts
 
 | While switching | Action |
 | --- | --- |
-| ⌥ Tab / ⌥ ⇧ Tab | Cycle forward / backward |
-| ⌥ + grave accent | Cycle within the front app. Add Shift to reverse. The physical key varies by layout. |
+| ⌥ Tab / ⌥ ⇧ Tab | Cycle forward / backward. Hold Tab to keep moving until the end of the list. |
+| ⌥ + grave accent | Cycle within the front app. Add Shift to reverse. The menu and help show what this key types in your layout, for example `<` on Turkish Q. |
 | Release ⌥, press Return or click a card | Activate the selection |
-| Esc | Cancel |
+| Esc or a click outside the panel | Cancel |
 | Arrow keys, Home, End, Page Up, Page Down | Navigate the list |
-| ⌥ S or ⌘ F | Start searching. ⌘ Delete clears the query and leaves search. |
+| ⌥ S or ⌘ F | Start searching. After ⌥ S you can release Option and type. ⌘ Delete clears the query and leaves search. |
 | 1–9 | Select a card on the current page in normal mode when search is off |
 | ⌘ W or ⌥ W | Close the selected window |
 | ⌘ M or ⌥ M | Minimize or restore the selected window |
@@ -79,6 +94,8 @@ The app registers specific shortcuts. It requests still images for the visible p
 | ⌘ H or ⌥ H | Hide or show the selected app |
 | ⌘ Q or ⌥ Q | Request a normal app quit |
 | F1 or ⌘ / | Show shortcut help |
+
+After an action that puts a window away, no card is highlighted. Tab moves to the next one and releasing Option closes the panel without switching. If a document asks to be saved or an app refuses to quit, its card returns. The cards of an app that has quit leave the list.
 
 Window actions apply only while the panel is open. **Use the Command shortcuts when opening the panel from Finder or the menu bar, or while searching.** Option-letter shortcuts work only when you keep Option held after starting a switch with ⌥ Tab or ⌥ + grave accent and search is off.
 

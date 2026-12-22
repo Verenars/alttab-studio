@@ -13,7 +13,7 @@ use objc2_screen_capture_kit::{
     SCStreamConfiguration, SCWindow,
 };
 
-use super::{Batch, Job, discovery_finished, finished, pump};
+use super::{Batch, Job, Scope, discovery_finished, finished, pump};
 
 // SCWindow describes a read-only snapshot of a WindowServer window.
 pub(super) struct Snapshot(Retained<SCWindow>);
@@ -69,10 +69,10 @@ pub(super) fn discover(batch: Batch, ids: Vec<u32>) {
         },
     );
     // SAFETY: ScreenCaptureKit copies this escaping block, which owns its
-    // inputs and captures no UI state. Only visible windows are requested.
+    // inputs and captures no UI state. The scope only selects what is listed.
     unsafe {
         SCShareableContent::getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler(
-            true, true, &callback,
+            true, batch.scope == Scope::OnScreen, &callback,
         );
     }
 }
@@ -84,6 +84,7 @@ pub(super) fn submit(
         window,
         size,
     }: Job,
+    ticket: u64,
 ) {
     let callback = RcBlock::new(move |output: *mut CGImage, error: *mut NSError| {
         if batch.current()
@@ -104,7 +105,7 @@ pub(super) fn submit(
                 });
             }
         }
-        finished();
+        finished(ticket);
         pump();
     });
     // SAFETY: The retained snapshot is used for a single-window filter only.

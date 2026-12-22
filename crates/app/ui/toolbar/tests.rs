@@ -5,7 +5,7 @@ fn row() -> Row {
             index: 1,
             pid: 30,
             id: 1,
-            minimized: false,
+            state: State::Visible,
         },
         area: rect(210., 40., 214., 204.),
         can_quit: true,
@@ -44,7 +44,7 @@ fn only_supported_commands_are_clickable() {
     let mut row = row();
     row.can_quit = false;
     assert!(!row.hit(NSPoint::new(229., 60.)));
-    row.selection.minimized = true;
+    row.selection.state = State::Minimized;
     assert!(!row.visible(&Key::FullScreen));
     assert!(row.visible(&Key::Minimize));
     row.window = false;
@@ -56,7 +56,7 @@ fn window_replacing_placeholder_is_a_different_target() {
     let mut before = row().selection;
     before.id = 0;
     let after = Selection {
-        minimized: true,
+        state: State::Minimized,
         ..before
     };
     assert_ne!(before, after);

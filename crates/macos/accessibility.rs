@@ -2,22 +2,33 @@
 //!
 //! Keep AX handles local to one request. WindowServer does not expose a public
 //! mapping from its numeric window IDs to Accessibility elements, so we check
-//! a fresh snapshot of the target process before acting.
+//! a fresh snapshot of the target process before acting. Windows on other
+//! desktops are the one exception, because no snapshot contains them.
 
 mod actions;
+mod attached;
+mod desktops;
 mod selection;
 mod snapshot;
 mod trust;
 
 use objc2_application_services::{AXError, AXUIElement};
 use objc2_core_foundation::{CFRetained, CFString, CFType};
-use std::ptr::{NonNull, null};
+use std::{
+    ptr::{NonNull, null},
+    time::Duration,
+};
 
 pub use actions::perform;
-pub use snapshot::windows;
+pub use attached::drop_attached;
+pub use desktops::{
+    AppWindows, Arrival, Reach, away, forget, insist, reveal, unknown_owners, windows,
+};
 pub use trust::{all_allowed, bundle_allowed, trusted};
 
-const QUERY_TIMEOUT: f32 = 0.075;
+const QUERY_TIMEOUT: Duration = Duration::from_millis(75);
+
+type Element = CFRetained<AXUIElement>;
 
 /// A request against one freshly identified window.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -49,12 +60,18 @@ fn valid_frame(bounds: [f64; 4]) -> bool {
     bounds.iter().all(|v| v.is_finite()) && bounds[2] > 0.0 && bounds[3] > 0.0
 }
 
+/// The only match, or nothing if there are several.
+fn unique<T>(mut matches: impl Iterator<Item = T>) -> Option<T> {
+    let first = matches.next()?;
+    matches.next().is_none().then_some(first)
+}
+
 fn prepare(element: &AXUIElement, pid: i32) -> Result<(), String> {
     let mut owner = 0;
     // SAFETY: This live AX element gets its own positive timeout. The pid
     // output points to a writable pid_t for the entire synchronous call.
     unsafe {
-        check(element.set_messaging_timeout(QUERY_TIMEOUT))?;
+        check(element.set_messaging_timeout(QUERY_TIMEOUT.as_secs_f32()))?;
         check(element.pid(NonNull::from(&mut owner)))?;
     }
     if owner != pid {
@@ -119,7 +136,7 @@ mod tests {
             title: String::new(),
             bounds: [0.0, 0.0, 800.0, 600.0],
         };
-        assert!(windows(0).is_err());
+        assert!(windows(0, Reach::AllDesktops).is_err());
         assert!(perform(&invalid, false, Action::Raise, || true).is_err());
     }
 }

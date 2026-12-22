@@ -16,7 +16,7 @@ use objc2_core_graphics::{
 };
 
 pub use applications::{RegularApp, regular_apps};
-pub use desktop::{list, list_for};
+pub use desktop::{Place, elsewhere, list, list_for, locate};
 pub use pending::Pending;
 
 /// Check Screen Recording access without opening a system dialog.

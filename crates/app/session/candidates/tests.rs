@@ -8,6 +8,7 @@ fn global() -> Policy {
         current_screen: false,
         group: false,
         minimized: false,
+        away: false,
         windowless: false,
         hidden: false,
     }
@@ -51,6 +52,9 @@ fn uninspectable_minimized_apps_remain_reachable() {
     assert!(policy.include_placeholder(false, true));
     policy.minimized = false;
     assert!(!policy.include_placeholder(false, false));
+    policy.away = true;
+    assert!(policy.include_placeholder(false, true) && policy.needs_apps());
+    policy.away = false;
     policy.windowless = true;
     assert!(!policy.include_placeholder(false, true));
     assert!(policy.include_placeholder(false, false));
@@ -91,8 +95,7 @@ fn snapshot() -> Vec<Entry> {
                 bounds: [0.; 4],
             },
             screen,
-            minimized: false,
-            hidden: false,
+            state: State::Visible,
         })
         .collect()
 }
@@ -128,4 +131,24 @@ fn global_access_skips_application_checks_and_group_counts() {
     assert_eq!(checks.get(), 0);
     assert!(set.counts.is_empty());
     assert_eq!(set.entries.len(), 5);
+}
+
+#[test]
+fn a_window_on_another_display_is_the_one_in_use() {
+    // Display 0 shows 2 in front, display 1 shows 3 and the older window 1 of
+    // the same application.
+    let place = |entries: Vec<Entry>, order: [u32; 3]| -> Vec<Entry> {
+        let find = |id| entries.iter().find(|e| e.window.id == id).cloned();
+        order.into_iter().filter_map(find).collect()
+    };
+    let mut rows = snapshot();
+    rows.iter_mut()
+        .filter(|entry| entry.window.id == 3)
+        .for_each(|entry| entry.screen = 1);
+    let rows = place(rows, [2, 3, 1]);
+    assert!(left_out(&rows, 10, None).is_none());
+    assert!(left_out(&rows, 10, Some(0)).is_none());
+    assert!(left_out(&rows, 20, Some(1)).is_none());
+    assert!(left_out(&rows, 99, Some(1)).is_none());
+    assert_eq!(left_out(&rows, 10, Some(1)).map(|e| e.window.id), Some(2));
 }

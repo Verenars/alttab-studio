@@ -16,7 +16,7 @@ pub struct Pending<T> {
 impl<T: Send + 'static> Pending<T> {
     const BUDGET: Duration = Duration::from_millis(180);
 
-    /// Start a single high-priority query while the main thread prepares the panel.
+    /// Start a high-priority query on another thread.
     pub fn request(job: impl FnOnce() -> Result<T, String> + Send + 'static) -> Self {
         let began = Instant::now();
         let (sender, receiver) = mpsc::sync_channel(1);

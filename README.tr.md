@@ -11,7 +11,7 @@
   <a href="CHANGELOG.md">Sürüm notları</a>
 </p>
 
-AltTab Studio, macOS menü çubuğunda çalışan Türkçe bir pencere değiştiricisidir. **⌥ Option** tuşunu basılı tutup **Tab** ile pencereler arasında gezin. Option tuşunu bıraktığınızda seçtiğiniz pencere açılır. Küçültülmüş pencereler varsayılan olarak listede kalır.
+AltTab Studio, macOS menü çubuğunda çalışan Türkçe bir pencere değiştiricisidir. **⌥ Option** tuşunu basılı tutup **Tab** ile pencereler arasında gezin. Option tuşunu bıraktığınızda seçtiğiniz pencere açılır. Küçültülmüş pencereler ile başka masaüstündeki veya tam ekrandaki pencereler de varsayılan olarak listededir.
 
 ## Kurulum
 
@@ -37,13 +37,13 @@ Düğme sırası ve harf kısayolları için [AltTab’ın kart davranışı](ht
 
 | Tuş veya hareket | Sonuç |
 | --- | --- |
-| ⌥ Tab | Önceki pencereye geçer. ⌥ basılıyken Tab ile ilerler. |
+| ⌥ Tab | Önceki pencereye geçer. ⌥ basılıyken Tab ile ilerler. Tab basılı tutulursa klavyenin tekrar hızıyla listenin sonuna kadar gider. |
 | ⌥ ⇧ Tab | Ters yönde ilerler. |
-| ⌥ ve ters tırnak | Aynı uygulamanın pencerelerinde dolaşır. Fiziksel tuş konumu klavyeye göre değişebilir. |
+| ⌥ ve ters tırnak | Aynı uygulamanın pencerelerinde dolaşır. Bu tuş Türkçe Q klavyede **<** karakterini yazar. Menü ve yardım, geçerli klavye düzenindeki karşılığını gösterir. |
 | ⌥ tuşunu bırakma, Return veya karta tıklama | Seçimi açar. |
-| Esc | Seçimi iptal eder. |
+| Esc veya panelin dışına tıklama | Seçimi iptal eder. |
 | Oklar, Home, End, Page Up, Page Down, kaydırma | Pencereler ve sayfalar arasında gezinir. |
-| ⌥ S veya ⌘ F, ardından yazma | Uygulama adı veya pencere başlığıyla arar. Eylem harflerini ve sayıları arama metni olarak girer. ⌘ ⌫ aramayı temizler ve arama modundan çıkar. |
+| ⌥ S veya ⌘ F, ardından yazma | Uygulama adı veya pencere başlığıyla arar. ⌥ S’ten sonra ⌥ tuşunu bırakıp iki elle yazabilirsiniz. Eylem harflerini ve sayıları arama metni olarak girer. ⌘ ⌫ aramayı temizler ve arama modundan çıkar. |
 | 1–9 | Normal görünümde, arama kapalıyken sayfadaki kartı seçer. |
 | ⌥ W veya ⌘ W | Kırmızı düğme ile aynı şekilde tek pencereyi kapatır. |
 | ⌥ M veya ⌘ M | Sarı düğmeyle küçültür veya geri alır. |
@@ -54,15 +54,23 @@ Düğme sırası ve harf kısayolları için [AltTab’ın kart davranışı](ht
 | Sağ tık veya Control ile tıklama | Kartın işlem menüsünü açar. Zorla çıkış ayrıca onay ister ve kaydedilmemiş verileri kaybettirebilir. |
 | F1 veya ⌘ / | Kısayolları gösterir. |
 
+**Kapatma, küçültme, gizleme ve çıkış paneli açık bırakır.** İşlem yapılan kart listeden çıkar ve hiçbir kart seçili kalmaz, böylece tuşa ikinci kez basmak başka bir pencereyi etkilemez. Tab sıradaki karta geçer. ⌥ tuşunu bırakmak geçiş yapmadan paneli kapatır. Belge kaydedilmek isterse veya uygulama çıkmayı reddederse kart geri gelir. Kapanan uygulamanın kartları listeden çıkar. Kaydetme pencereleri ve açılır pencereler ait oldukları pencerenin parçası sayılır, ayrı kartları yoktur.
+
+**Başka masaüstündeki ve tam ekrandaki pencerelerin** kartında köşesinde ok olan bir kare görünür. Bu kartı seçtiğinizde macOS o masaüstüne geçer. Kapatma ve küçültme gibi pencere işlemleri için önce pencereye geçin. Uygulamadan çıkma ve gizleme her kartta kullanılabilir.
+
+macOS, diğer masaüstlerinde her uygulamanın yalnızca ana penceresini bildirir. AltTab Studio buna çalışmaya başladığından beri ekranda tanıdığı pencereleri ekler. Pencerelere panel açılırken ve başka bir uygulama veya masaüstü öne geldiğinde bakar. Ana pencere dışındaki bir pencere, masaüstünü henüz ziyaret etmediyseniz veya son bakıştan sonra açıldıysa bir sonraki ziyaretinize kadar listede olmayabilir. Ekran kaydı izni yoksa pencere başlıkları bilinmez ve bir uygulamanın aynı yerdeki, aynı boyuttaki pencereleri de ayırt edilemez.
+
+Diğer masaüstlerindeki pencereleri **Pencere filtreleri** altından listeden çıkarabilirsiniz. O zaman geçerli masaüstünde penceresi olmayan bir uygulama, penceresiz uygulamalar gibi tek kartla gösterilir. Masaüstü değişmiyorsa **Sistem Ayarları → Masaüstü ve Dock** bölümündeki **Bir uygulamaya geçiş yaparken o uygulama için açık pencereleri olan Spaces alanına geç** ayarını kontrol edin. Bu ayar varsayılan olarak açıktır ve geçiş yalnızca bu durumda denenmiştir.
+
 Pencere işlemlerinin kısayolları yalnızca panel açıkken geçerlidir. **Paneli Finder’dan veya menü çubuğundan açtıysanız ya da arama yapıyorsanız ⌘ kısayollarını kullanın.** Paneli ⌥ Tab veya ⌥ + ters tırnak ile açtığınızda, arama kapalıyken ⌥ tuşunu basılı tutarak harf kısayollarını da kullanabilirsiniz.
 
-Aramaya Q, W, M, F, H veya S ile başlamak için önce ⌥ S veya ⌘ F kullanın. Son harfi silince arama açık kalır. Türkçe karakterleri sadeleştirerek de arayabilirsiniz. Örneğin “isigi” ile “Işığı” eşleşir. Menüden açılan panelde doğrudan yazabilirsiniz. Kompakt görünüm önizlemelere ara verir ve normal görünüme dönüldüğünde önceki tercihi korur. Her kartın düğmeleri, başka bir kart seçili olsa bile tıkladığınız karta uygulanır. Finder ve arka plan süreçlerine uygulamadan çıkma komutu gönderilmez. Birden fazla pencerenin başlığı ve konumu aynıysa uygulama güvenli biçimde ayırt edemediği pencereyi kapatmaz.
+Aramaya Q, W, M, F, H veya S ile başlamak için önce ⌥ S veya ⌘ F kullanın. Son harfi silince arama açık kalır. Türkçe karakterleri ve diğer aksanlı Latin harflerini sadeleştirerek de arayabilirsiniz. Örneğin “isigi” ile “Işığı”, “resume” ile “Résumé” eşleşir. Sonuç yoksa Return paneli kapatmaz, aramayı düzeltebilirsiniz. Menüden açılan panelde doğrudan yazabilirsiniz. Kompakt görünüm önizlemelere ara verir ve normal görünüme dönüldüğünde önceki tercihi korur. Her kartın düğmeleri, başka bir kart seçili olsa bile tıkladığınız karta uygulanır. Finder ve arka plan süreçlerine uygulamadan çıkma komutu gönderilmez. Birden fazla pencerenin başlığı ve konumu aynıysa uygulama güvenli biçimde ayırt edemediği pencereyi kapatmaz.
 
 ### Menü çubuğu
 
 - **Kompakt görünüm** önizlemeleri durdurur. Aynı uygulamanın birden çok belgesi aynı sayfadaysa pencere başlıkları gösterilir. Kartın üzerine gelince geçerli işlemler görünür.
 - **Saydamlığı azalt** düz bir arka plan kullanır. macOS’te saydamlığı azaltma açıksa uygulama buna otomatik uyar.
-- **Pencere filtreleri** ile imlecin bulunduğu ekranı, uygulama gruplamasını, küçültülmüş pencereleri, gizli uygulamaları ve penceresiz uygulamaları ayarlayabilirsiniz. Son üçü varsayılan olarak açıktır. Gruplamada her uygulama için tek kart bulunur. Tek pencereye yönelik işlemler için gruplamayı kapatın.
+- **Pencere filtreleri** ile imlecin bulunduğu ekranı, uygulama gruplamasını, küçültülmüş pencereleri, diğer masaüstlerindeki pencereleri, gizli uygulamaları ve penceresiz uygulamaları ayarlayabilirsiniz. Son dördü varsayılan olarak açıktır. Gruplamada her uygulama için tek kart bulunur. Tek pencereye yönelik işlemler için gruplamayı kapatın.
 - **Aynı uygulamada geçiş** açıkken ⌥ ve ters tırnak yalnızca öndeki uygulamanın belgelerini gösterir. ⇧ ekleyerek ters yönde geçebilirsiniz.
 - Kısayol başka bir uygulama tarafından kullanılıyorsa menüden paneli açabilirsiniz. Çakışma giderilince **⌥ Tab kullanılamıyor · Yeniden dene** ile kısayolu yeniden kaydedin.
 - **Oturum açıldığında başlat** ayarını değiştirdiğinizde macOS ayrıca onay isteyebilir.
@@ -84,17 +92,17 @@ Görüntüler iki geçici AppKit penceresiyle alınmıştır. İmlecin bulunduğ
 3. **Uygulama Seç** ile yalnızca pencerelerini yönetmek istediğiniz uygulamaları belirleyin. Sistem **Önce Sor** seçeneği sunarsa erişim için ek bir istem çıkabilir. [Apple’ın izin kapsamı açıklaması](https://support.apple.com/en-us/149699) bu iznin hangi denetimleri sağladığını anlatır.
 4. Küçük resimler için menüden **macOS izinleri → Ekran kaydı izni…** bölümünü açın ve **Pencere önizlemeleri** seçeneğini etkinleştirin. macOS yeniden başlatma isterse AltTab Studio’yu kapatıp açın.
 
-Denetim izni olmayan süreçler için tek bir uygulama kartı gösterilir. Pencerelerin her biri için ayrı kart ve kesin geri yükleme, hedef uygulamaya erişim gerektirir. Varsayılan olarak küçültülmüş pencereler dahildir. Penceresi görünmeyen uygulamalar Dock’taki gibi yeniden açılabilir. Bu durumda hangi pencerenin açılacağına hedef uygulama karar verir. **Yalnızca imlecin bulunduğu ekran** açıkken konumu bilinmeyen arka plan uygulamaları listeden çıkar. Görünür pencereler geçerli masaüstünden alınır. Panel dışında aynı uygulama içindeki belge geçişlerinde sistemin pencere sırası ve son bilinen seçimler kullanılır.
+Denetim izni olmayan süreçler için tek bir uygulama kartı gösterilir. Pencerelerin her biri için ayrı kart ve kesin geri yükleme, hedef uygulamaya erişim gerektirir. Varsayılan olarak küçültülmüş pencereler dahildir. Penceresi görünmeyen uygulamalar Dock’taki gibi yeniden açılabilir. Bu durumda hangi pencerenin açılacağına hedef uygulama karar verir. **Yalnızca imlecin bulunduğu ekran** açıkken konumu bilinmeyen arka plan uygulamaları listeden çıkar. Diğer masaüstlerindeki pencereler de yalnızca denetim izni verdiğiniz uygulamalar için listelenir. Panel dışında aynı uygulama içindeki belge geçişlerinde sistemin pencere sırası ve son bilinen seçimler kullanılır.
 
 ## Kaynak kullanımı
 
-- 1.4.1’de pencere kimliklerinin eşleştirilmesi büyük listelerde geçici 512 baytlık bir dizinden yararlanır. Süreç ile pencere kimlikleri doğrulanır. Küçültülmüş belgelerde ve kimlik çakışmalarında normal arama kuralları geçerlidir.
+- Bir uygulamanın kendi pencereleri macOS’in önden arkaya sırasını izler. Uygulamalar arasındaki sırayı son kullanım belirler. Panel dışında tıklayarak yaptığınız geçişler de hesaba katılır. Süreç ile pencere kimlikleri doğrulanır.
 - Normal başlangıçta en fazla sekiz uygulama simgesi önceden hazırlanır. Bu işlem tek seferliktir. İlk panel isteği kalan simge hazırlığını durdurur. macOS bildirimleriyle çalışan uygulamalardaki değişiklikler izlenir. Süreç kimliği veya etkinleştirme politikası değiştiğinde ilgili kayıt yenilenir. Pencere listesi ve izinler her açılışta yeniden okunur.
 - Panelin saydamlık ayarı değişmemişse pencere listesi okunurken panel klavye odağını alır. Yeni kartlar hazır olduğunda görünür. Liste için bekleme bütçesi 180 ms’dir. Geç sonuçlar yeni bir geçişe karışmaz.
 - Panel yeniden açıldığında önce öne getirilir ve hemen klavye odağını alır. Kapanışta pencere ekran sırasından çıkarılır. Kartlardaki belge başlıkları, arama metni, uygulama adları ve görseller silinir. Boş alanların yerleşimi ile sabit sıra numaraları korunur.
 - Başlangıçta altı boş kart hazırlanır. Panelin konumu, boyutu ve kart sayısı geçiş sırasında yeniden hesaplanır. Uygulama menü çubuğunda başlatılırken kendi panel numarasıyla arka planda bir kez Core Graphics sorgusu yapar. Bu sorgu ekran görüntüsü almaz, sonucu saklamaz ve `--show` ile hemen açılışta çalışmaz.
-- Panel kapalıyken etkin uygulama değişiklikleri NSWorkspace bildirimlerinden alınır. Pencere taraması, klavye sorgulama zamanlayıcısı veya ekran akışı çalışmaz. Global kısayollar sisteme kaydedilir.
-- Geçiş sırasında tuş bırakma olayı işlenir. Olayı kaçırmamak için yalnızca ⌥ basılıyken 16 ms aralıklı yedek kontrol yapılır.
+- Panel kapalıyken etkin uygulama ve masaüstü değişiklikleri NSWorkspace bildirimlerinden alınır. Her değişiklikten 400 ms sonra, hangi pencerenin önde olduğunu öğrenmek için görünür pencereler bir kez okunur. Aralarında tanınmayan bir pencere varsa sahibi olan uygulamaya pencereleri sorulur. Böylece o pencereye başka bir masaüstünden de geçilebilir. Bunun için son görülen en fazla 128 pencerenin kimliği ve erişim tanıtıcısı yalnızca bellekte tutulur, başlıkları tutulmaz. Diğer masaüstlerindeki pencereler gösterilmiyorsa erişim tanıtıcısı tutulmaz, yalnızca kaydetme pencerelerini belgelerden ayırmaya yarayan kimlikler kalır. Sürekli pencere taraması, klavye sorgulama zamanlayıcısı veya ekran akışı çalışmaz. Global kısayollar sisteme kaydedilir.
+- Geçiş sırasında tuş bırakma olayı işlenir. Olayı kaçırmamak için yalnızca ⌥ basılıyken 16 ms aralıklı yedek kontrol yapılır. Basılı tutulan Tab tuşunu da bu zamanlayıcı, macOS’te seçtiğiniz gecikme ve tekrar hızıyla ilerletir.
 - Önizlemeler açıksa ScreenCaptureKit görünür sayfada pencere başına bir kare alır. Aynı anda en fazla bir pencere listesi sorgusu ve iki görüntü isteği yürür. Önceki panelden kalan istekler de bu sınıra dahildir. Arama sonuçları daraldığında görünür kalan kartların istekleri devam eder. Pencerenin oranı korunur. 1× ekranda en fazla 194 × 100, 2× ekranda en fazla 388 × 200 piksel istenir. Panel kapanınca görseller bırakılır. Uygulama bunları diske yazmaz veya ağ üzerinden göndermez.
 - Aynı sayfada gezinirken seçim vurgusu eski ve yeni kartla sınırlıdır. Gerektiğinde sayaç veya başlık da güncellenir. En fazla 16 uygulama simgesi saklanır. 20 saniyeden eski bir simgeye tekrar ihtiyaç duyulursa uygulamanın kimliği doğrulanır, mevcut simge hemen gösterilir ve panel kapanınca yenilenir.
 - Geçiş geçmişi yalnızca bellekte en fazla 48 kayıt tutar. Pencere başlıkları geçmişe düz metin olarak yazılmaz.
@@ -115,7 +123,7 @@ Seçim ve arama davranışı için [Deck](crates/core/deck.rs), görünür pence
 
 ## Derleme ve doğrulama
 
-1.4.2 sürümü Rust 1.100.1, edition 2024 ve macOS SDK 27.3 ile denendi. GitHub Actions, hata ayıklama ve sürüm testlerinin tamamını çalıştırır. Uygulamanın minimum macOS sürümünü ve paket imzasını ayrıca doğrular. `.cargo/config.toml` derleyicide `target-cpu=native` kullanır. Çıktıyı başka işlemciler için yeniden derleyin.
+1.5.0 sürümü Rust 1.100.1, edition 2024 ve macOS SDK 27.3 ile denendi. GitHub Actions, hata ayıklama ve sürüm testlerinin tamamını çalıştırır. Uygulamanın minimum macOS sürümünü ve paket imzasını ayrıca doğrular. `.cargo/config.toml` derleyicide `target-cpu=native` kullanır. Çıktıyı başka işlemciler için yeniden derleyin.
 
 ```sh
 cargo fmt --all --check

@@ -1,10 +1,11 @@
-//! Bounded, in-memory focus history. Activation events need only a PID.
+//! Bounded, in-memory focus history. It says when an application had focus.
+//! The snapshot's own order says which of its windows came forward last.
 
-use crate::Entry;
+use crate::{Entry, State, Window};
 use std::hash::{BuildHasher, RandomState};
 
-mod index;
-use index::WindowIndex;
+mod order;
+use order::Order;
 
 const LIMIT: usize = 48;
 
@@ -25,9 +26,11 @@ struct Stamp {
 }
 
 impl History {
-    /// Record an external application activation without enumerating windows.
+    /// Record an application activation. [`Self::focused`] can supply the
+    /// window behind it later.
+    ///
     /// A delayed notification for our own switch must not override the more
-    /// precise window identity already supplied by `selected`.
+    /// precise window identity already supplied by [`Self::selected`].
     pub fn activated(&mut self, pid: i32) {
         if pid > 0 && self.recent.last().is_none_or(|last| last.pid != pid) {
             self.remember(Stamp {
@@ -39,11 +42,38 @@ impl History {
         }
     }
 
+    /// Name the window behind the latest activation. Ignored if that window is
+    /// known already or another record has followed, so a late answer never
+    /// rewrites a newer switch.
+    pub fn focused(&mut self, window: &Window) {
+        if self
+            .recent
+            .last()
+            .is_some_and(|last| last.pid == window.pid && last.application_only())
+        {
+            self.record(window);
+        }
+    }
+
+    /// Record the front window after another desktop has come up. Moving that
+    /// way between two windows of one application is no activation. Ignored if
+    /// a different application was in use last.
+    pub fn arrived(&mut self, window: &Window) {
+        if self
+            .recent
+            .last()
+            .is_some_and(|last| last.pid == window.pid)
+        {
+            self.record(window);
+        }
+    }
+
     /// Record a committed switch, never an intermediate highlight.
-    // Keep hashing and geometry conversion out of the ordering loop's caller.
-    #[inline(never)]
     pub fn selected(&mut self, entry: &Entry) {
-        let w = &entry.window;
+        self.record(&entry.window);
+    }
+
+    fn record(&mut self, w: &Window) {
         self.remember(Stamp {
             pid: w.pid,
             id: w.id,
@@ -74,19 +104,30 @@ impl History {
         self.recent.push(stamp);
     }
 
-    /// Input is in WindowServer order. Pin the actual front window even if
-    /// focus changed outside the switcher, then promote each recent match once.
-    /// Unseen windows keep their original relative order.
-    pub fn sort(&mut self, entries: &mut [Entry], front: i32, grouped: bool) {
+    /// Input is in WindowServer order, followed by windows that have no place
+    /// in it. Pin the actual front window even if focus changed outside the
+    /// switcher, then apply the focus history. Visible windows of one
+    /// application always keep their relative order. Windows that were never
+    /// focused follow the others.
+    ///
+    /// `whole` tells whether the only card of a process stands for all of its
+    /// windows. Any of them then dates the card.
+    pub fn sort(&mut self, entries: &mut [Entry], front: i32, whole: impl Fn(i32) -> bool) {
         let active = entries
             .iter()
-            .position(|e| e.window.pid == front && e.window.id != 0);
+            .position(|e| e.window.pid == front && e.state == State::Visible);
         if let Some(index) = active
             && index != 0
         {
             entries[..=index].rotate_right(1);
         }
-        self.rank(entries, usize::from(active.is_some()), grouped);
+        self.rank(entries, usize::from(active.is_some()), |stamp, entries| {
+            if whole(stamp.pid) {
+                entries.iter().position(|e| e.window.pid == stamp.pid)
+            } else {
+                stamp.find(entries, &self.hasher)
+            }
+        });
         if active.is_some() {
             // Capture the old focus before the user chooses the next one.
             // This makes consecutive quick switches alternate two windows.
@@ -94,73 +135,85 @@ impl History {
         }
     }
 
-    /// Sort one pending AX batch before it replaces an application placeholder.
-    /// This leaves the current cursor and existing card positions untouched.
-    pub fn rank_minimized(&self, entries: &mut [Entry]) {
+    /// Sort one application's late batch of minimized windows and windows on
+    /// other desktops before it replaces a placeholder. This leaves the current
+    /// cursor and existing card positions untouched.
+    ///
+    /// `listed` tells which windows have a card already. A document in the Dock
+    /// has no identifier, so a record of one of those windows could be taken
+    /// for its own if both have the same size or title.
+    pub fn rank_late(&self, entries: &mut [Entry], listed: impl Fn(u32) -> bool) {
         if entries.len() > 1 {
-            self.rank(entries, 0, false);
+            self.rank(entries, 0, |stamp, entries| {
+                if stamp.id != 0 && listed(stamp.id) {
+                    None
+                } else {
+                    stamp.find(entries, &self.hasher)
+                }
+            });
         }
     }
 
-    fn rank(&self, entries: &mut [Entry], mut next: usize, grouped: bool) {
-        if self.recent.is_empty() || next + 1 >= entries.len() {
+    /// Focusing a window raises it above its siblings. A record therefore
+    /// dates the window it names and every sibling still lying above it. `find`
+    /// returns the entry a record names.
+    fn rank(
+        &self,
+        entries: &mut [Entry],
+        pinned: usize,
+        find: impl Fn(&Stamp, &[Entry]) -> Option<usize>,
+    ) {
+        if self.recent.is_empty() || pinned + 1 >= entries.len() {
             return;
         }
-        // Build a stable destination permutation without moving whole window
-        // records on every promotion. Ordinary window lists fit on the stack.
-        let mut local = [usize::MAX; 64];
-        let mut extra;
-        let ranks = if entries.len() <= local.len() {
-            &mut local[..entries.len()]
-        } else {
-            extra = vec![usize::MAX; entries.len()];
-            &mut extra[..]
-        };
-        if next == 1 {
-            ranks[0] = 0;
-        }
-        // Grouping matches processes. Short snapshots and sparse histories
-        // are cheaper to scan directly. Larger snapshots require wider slots.
-        let mut index = WindowIndex::default();
-        let indexed = !grouped
-            && self.recent.len() >= 6
-            && entries.len() >= 8
-            && entries.len() <= u16::MAX as usize;
-        if indexed {
-            index.populate(entries);
-        }
-        for stamp in self.recent.iter().rev() {
-            if next == entries.len() {
+        let mut order = Order::new(entries.len());
+        (0..pinned).for_each(|i| order.place(i));
+        for (age, stamp) in self.recent.iter().enumerate().rev() {
+            if order.is_complete() {
                 break;
             }
-            // Match against the entire list so an already promoted window
-            // cannot make a previously ambiguous title appear unique.
-            let matched = index
-                .lookup(entries, stamp, indexed)
-                .or_else(|| stamp.find(entries, grouped, &self.hasher));
-            if let Some(position) = matched
-                && ranks[position] == usize::MAX
-            {
-                ranks[position] = next;
-                next += 1;
-            }
-        }
-        // If every window was promoted, the permutation is already complete.
-        if next < ranks.len() {
-            for rank in ranks.iter_mut() {
-                if *rank == usize::MAX {
-                    *rank = next;
-                    next += 1;
+            let named = find(stamp, entries);
+            let last = match named.map(|i| entries[i].state) {
+                Some(State::Visible) => named,
+                // Focus left with its desktop, not to a sibling on this one.
+                Some(State::Away) => None,
+                Some(State::Minimized | State::Hidden | State::Windowless) | None => {
+                    self.topmost(entries, &order, age)
+                }
+            };
+            let above = last.map_or(0, |last| last + 1);
+            for (i, entry) in entries.iter().enumerate().take(above) {
+                if entry.window.pid == stamp.pid && entry.state == State::Visible {
+                    order.place(i);
                 }
             }
-        }
-        for i in 0..ranks.len() {
-            while ranks[i] != i {
-                let target = ranks[i];
-                entries.swap(i, target);
-                ranks.swap(i, target);
+            // Minimized windows, hidden applications and windows on other
+            // desktops have no z-order.
+            if let Some(i) = named {
+                order.place(i);
             }
         }
+        order.apply(entries);
+    }
+
+    /// The record's own window is unknown, closed or out of reach. When it
+    /// closed, focus moved to the application's topmost window. That cannot be
+    /// the case if a window focused even earlier still covers it.
+    fn topmost(&self, entries: &[Entry], order: &Order, age: usize) -> Option<usize> {
+        let pid = self.recent[age].pid;
+        let top = entries
+            .iter()
+            .position(|e| e.window.pid == pid && e.state == State::Visible)
+            .filter(|&i| order.is_open(i))?;
+        let covered = (0..top).any(|i| {
+            let other = entries[i].window.pid;
+            // Raising an application also lifts siblings that had no focus.
+            // Only the first window of each application is evidence.
+            order.is_open(i)
+                && entries[..i].iter().all(|e| e.window.pid != other)
+                && self.recent[..age].iter().any(|older| older.pid == other)
+        });
+        (!covered).then_some(top)
     }
 }
 
@@ -174,31 +227,19 @@ impl Stamp {
         self.id == 0 && self.title.is_none() && self.bounds[2] == 0
     }
 
-    fn find(&self, entries: &[Entry], grouped: bool, hasher: &RandomState) -> Option<usize> {
-        let mut own = (0..entries.len()).filter(|&i| entries[i].window.pid == self.pid);
-        if grouped {
-            return own.next();
-        }
-        if self.application_only() {
-            // First visible window is the best evidence for an app activation.
-            // A batch of multiple minimized windows has no meaningful z-order.
-            return own
-                .clone()
-                .find(|&i| entries[i].window.id != 0)
-                .or_else(|| unique(own));
-        }
+    /// The entry this record names, as opposed to another of its application.
+    fn find(&self, entries: &[Entry], hasher: &RandomState) -> Option<usize> {
+        let own = (0..entries.len()).filter(|&i| entries[i].window.pid == self.pid);
         if self.id != 0
-            && let Some(index) = entries
-                .iter()
-                .position(|e| e.window.id == self.id && e.window.pid == self.pid)
+            && let Some(index) = own.clone().find(|&i| entries[i].window.id == self.id)
         {
             return Some(index);
         }
 
         // Minimized AX windows and hidden apps have no WindowServer ID.
         // Never match two distinct nonzero IDs, even if their titles agree.
-        let fallback = |&i: &usize| self.id == 0 || entries[i].window.id == 0;
-        if !own.clone().any(|i| fallback(&i)) {
+        let comparable = |&i: &usize| self.id == 0 || entries[i].window.id == 0;
+        if !own.clone().any(|i| comparable(&i)) {
             return None;
         }
         if let Some(title) = self.title
@@ -206,7 +247,7 @@ impl Stamp {
                 let name = &entries[i].window.title;
                 !name.is_empty() && hasher.hash_one(name) == title
             }))
-            .filter(fallback)
+            .filter(comparable)
         {
             return Some(index);
         }
@@ -219,16 +260,22 @@ impl Stamp {
                     .zip(self.bounds)
                     .all(|(&a, b)| (a - f64::from(b)).abs() <= 1.0)
             }))
-            .filter(fallback)
+            .filter(comparable)
         {
             return Some(index);
         }
         // A single application placeholder can lack both title and geometry.
-        unique(own).filter(fallback)
+        // A batch of several minimized windows has no meaningful z-order. An
+        // activation too short to be named still means the only window there
+        // is on another desktop.
+        unique(own).filter(|&i| {
+            entries[i].window.id == 0
+                || (self.application_only() && entries[i].state == State::Away)
+        })
     }
 }
 
 #[cfg(test)]
-mod equivalence;
+mod desktop;
 #[cfg(test)]
 mod tests;

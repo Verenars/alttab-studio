@@ -1,6 +1,6 @@
 //! The native context menu keeps the clicked card fixed until tracking ends.
 use crate::keys::Key;
-use alttab_core::Entry;
+use alttab_core::{Entry, State};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, rc::Retained, sel};
 use objc2_app_kit::{NSEvent, NSEventModifierFlags as Flags, NSMenu, NSMenuItem, NSView};
 use objc2_foundation::{NSObject, NSString};
@@ -33,23 +33,24 @@ pub(crate) fn show(view: &NSView, event: &NSEvent, entry: &Entry, grouped: bool)
     let allocated = Target::alloc(mtm).set_ivars(Cell::new(-1));
     // SAFETY: All ivars are initialized before calling NSObject's initializer.
     let target: Retained<Target> = unsafe { msg_send![super(allocated), init] };
+    let minimized = entry.state == State::Minimized;
     let commands = [
         (Key::Select, "Öne getir", ""),
         (Key::Close, "Pencereyi kapat", "w"),
         (
             Key::Minimize,
-            if entry.minimized {
-                "Geri al"
-            } else {
-                "Küçült"
-            },
+            if minimized { "Geri al" } else { "Küçült" },
             "m",
         ),
         (Key::FullScreen, "Tam ekranı aç / kapat", "f"),
         (Key::Zoom, "Büyüt / eski boyuta getir", "z"),
         (
             Key::Hide,
-            if entry.hidden { "Göster" } else { "Gizle" },
+            if entry.state == State::Hidden {
+                "Göster"
+            } else {
+                "Gizle"
+            },
             "h",
         ),
         (Key::Quit, "Uygulamadan çık", "q"),
@@ -77,12 +78,12 @@ pub(crate) fn show(view: &NSView, event: &NSEvent, entry: &Entry, grouped: bool)
             row.setKeyEquivalentModifierMask(Flags::Command | Flags::Control);
         }
         if (!can_quit && matches!(key, Key::Quit | Key::ForceQuit))
-            || (grouped || entry.hidden || entry.app_only())
+            || (grouped || !entry.manageable())
                 && matches!(
                     key,
                     Key::Close | Key::Minimize | Key::Zoom | Key::FullScreen
                 )
-            || entry.minimized && matches!(key, Key::Zoom | Key::FullScreen)
+            || minimized && matches!(key, Key::Zoom | Key::FullScreen)
         {
             row.setEnabled(false);
         }

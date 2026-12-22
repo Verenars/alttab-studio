@@ -16,7 +16,7 @@ use std::cell::Cell;
 pub(super) struct Drawing {
     pub(super) grid: Grid,
     pub(super) count: usize,
-    pub(super) selected: usize,
+    pub(super) selected: Option<usize>,
     pub(super) opaque: bool,
 }
 
@@ -63,7 +63,7 @@ impl Canvas {
         for i in 0..drawing.count {
             let area = drawing.grid.card(i, drawing.count);
             if self.needsToDrawRect(outline(area)) {
-                paint::background(area, i == drawing.selected);
+                paint::background(area, Some(i) == drawing.selected);
             }
         }
     }
@@ -186,6 +186,8 @@ pub(super) fn build(
     window.setBackgroundColor(Some(&NSColor::clearColor()));
     window.setHasShadow(true);
     window.setHidesOnDeactivate(false);
+    // Switching must keep working while one of our own dialogs is open.
+    window.setWorksWhenModal(true);
     window.setAcceptsMouseMovedEvents(true);
     window.setLevel(NSPopUpMenuWindowLevel);
     window.setCollectionBehavior(

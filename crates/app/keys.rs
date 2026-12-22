@@ -9,6 +9,8 @@ pub(crate) enum Key {
     Cancel,
     Select,
     Next(isize),
+    /// An auto-repeated step. It stops at the ends instead of wrapping.
+    Glide(isize),
     Row(isize),
     Page(isize),
     First,
@@ -100,21 +102,14 @@ pub(crate) fn interpret(
             _ => printable(code, text, query_empty && !compact),
         }
     };
-    if repeat
-        && !matches!(
-            key,
-            Key::Next(_)
-                | Key::Row(_)
-                | Key::Page(_)
-                | Key::First
-                | Key::Last
-                | Key::Erase
-                | Key::Text(_)
-        )
-    {
-        return Key::Ignore;
+    if !repeat {
+        return key;
     }
-    key
+    match key {
+        Key::Next(direction) => Key::Glide(direction),
+        Key::Row(_) | Key::Page(_) | Key::First | Key::Last | Key::Erase | Key::Text(_) => key,
+        _ => Key::Ignore,
+    }
 }
 
 fn command(code: u16, flags: Flags, text: &str) -> Key {

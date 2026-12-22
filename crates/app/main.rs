@@ -25,7 +25,11 @@ fn main() -> Result<(), String> {
         Ok::<_, String>(app)
     })?;
     let _delegate = lifecycle::install(&app);
-    let _observer = focus::observe(controller::activated);
+    let _observer = focus::observe(focus::Callbacks {
+        activated: controller::activated,
+        terminated: controller::terminated,
+        desktop_changed: controller::desktop_changed,
+    });
     app.run();
     Ok(())
 }

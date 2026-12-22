@@ -2,28 +2,46 @@
 //! before presenting any entries. Keep the original front application across focus changes.
 use super::{
     Session,
-    candidates::{Candidates, Policy},
+    candidates::{self, Candidates, Policy},
 };
 use crate::{timing::Opening, ui::layout::Grid};
-use alttab_core::{Deck, Entry, History};
+use alttab_core::{Deck, Entry, History, State, Window};
 use alttab_macos::{
-    catalog, permissions::Scope, preferences::OptionKey as Pref, preview::Resolution,
+    accessibility, catalog, permissions::Scope, preferences::OptionKey as Pref, preview::Resolution,
 };
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSEvent, NSScreen, NSWorkspace};
 use objc2_foundation::NSRect;
-use std::{collections::HashMap, time::Instant};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Instant,
+};
+
+/// What the controller knows before the panel opens.
+pub(crate) struct Request {
+    pub(crate) generation: u64,
+    /// Zero opens the panel without a held key.
+    pub(crate) step: i32,
+    /// The application in use when one of our own dialogs is in front.
+    pub(crate) external: i32,
+    pub(crate) began: Instant,
+    pub(crate) trace: bool,
+}
 
 impl Session {
     pub(crate) fn start(
         mtm: MainThreadMarker,
-        generation: u64,
-        step: i32,
+        request: Request,
         history: &mut History,
-        trace: bool,
-        began: Instant,
         prepare: Option<impl FnOnce()>,
     ) -> Result<Self, String> {
+        let Request {
+            generation,
+            step,
+            external,
+            began,
+            trace,
+        } = request;
         let mut opening = Opening::start(trace, began);
         opening.mark("prepare_check");
         let same_app = step.abs() == 2;
@@ -35,15 +53,32 @@ impl Session {
             Vec::new()
         };
         opening.mark("app_request");
+        let own = std::process::id().cast_signed();
         let front = NSWorkspace::sharedWorkspace()
             .frontmostApplication()
             .map_or(0, |a| a.processIdentifier());
+        // One of our dialogs has no windows to offer. Use those behind it.
+        let front = if same_app && front == own {
+            external
+        } else {
+            front
+        };
         opening.mark("front");
-        let own = std::process::id().cast_signed();
         let only = same_app.then_some(front);
+        let (scope, include_away) = (policy.scope, policy.away);
+        let read = move || {
+            let mut visible = catalog::list_for(own, only)?;
+            accessibility::drop_attached(&mut visible, |pid| scope.permits(pid));
+            let away = if include_away {
+                accessibility::away(&visible, only)?
+            } else {
+                Vec::new()
+            };
+            Ok::<_, String>((visible, away))
+        };
         // The frontmost application must be sampled before requesting panel focus.
         let pending = prepare.map(|focus| {
-            let job = catalog::Pending::request(move || catalog::list_for(own, only));
+            let job = catalog::Pending::request(read);
             opening.mark("dispatch");
             focus();
             opening.mark("focus");
@@ -52,29 +87,37 @@ impl Session {
         let Displays {
             frames,
             target,
-            visible,
+            visible: area,
             resolution,
         } = Displays::read(mtm, &mut opening)?;
         let filter = policy.current_screen.then_some(target);
-        let windows = match pending {
+        let (visible, elsewhere) = match pending {
             Some(job) => job.collect()?,
-            None => catalog::list_for(own, only)?,
+            None => read()?,
         };
         opening.mark("snapshot_wait");
-        let entries = windows
+        let entry = |window: Window, state| Entry {
+            screen: alttab_core::display(window.bounds, &frames),
+            window,
+            state,
+        };
+        let entries = visible
             .into_iter()
-            .map(|window| {
-                let screen = alttab_core::display(window.bounds, &frames);
-                Entry {
-                    window,
-                    screen,
-                    minimized: false,
-                    hidden: false,
-                }
-            })
+            .map(|window| entry(window, State::Visible))
+            .chain(
+                elsewhere
+                    .into_iter()
+                    .map(|window| entry(window, State::Away)),
+            )
             .collect::<Vec<_>>();
         opening.mark("catalog");
-        let mut candidates = Candidates::from_snapshot(entries, &policy, front, filter, |pid| {
+        // Nothing is in use here if the display filter leaves that window out.
+        let in_use = candidates::left_out(&entries, front, filter).map_or(front, |entry| {
+            history.selected(entry);
+            0
+        });
+        let owner = if same_app { front } else { in_use };
+        let mut candidates = Candidates::from_snapshot(entries, &policy, owner, filter, |pid| {
             policy.scope.permits(pid)
         });
         opening.mark("candidates");
@@ -88,19 +131,22 @@ impl Session {
         } = candidates;
         let group = policy.group;
         opening.mark("apps");
-        history.sort(&mut entries, front, group);
-        let deck = Deck::new(entries, front, step);
+        history.sort(&mut entries, in_use, |pid| {
+            group || restricted.contains(&pid)
+        });
+        let deck = Deck::new(entries, in_use, step);
         let compact = Pref::Compact.enabled();
-        let grid = Grid::new(deck.entries().len(), compact, visible.size);
+        let grid = Grid::new(deck.entries().len(), compact, area.size);
         opening.mark("sort");
         Ok(Self {
             generation,
             deck,
             holding: step != 0,
+            repeat: None,
             ax: policy.scope != Scope::None,
             same_app,
             grid,
-            screen: visible,
+            screen: area,
             began,
             opening,
             group,
@@ -109,7 +155,9 @@ impl Session {
             include_windowless: policy.windowless,
             navigated: false,
             reverse: step < 0,
-            front_windows_known: false,
+            answered: HashSet::new(),
+            leaving: HashSet::new(),
+            awaited: HashSet::new(),
             previews: HashMap::new(),
             requested: Vec::new(),
             shown: false,
@@ -118,9 +166,14 @@ impl Session {
             searching: false,
             can_quit: HashMap::new(),
             last_scroll: None,
+            unsettled: None,
+            shifted: None,
+            thinned: false,
+            choosing: false,
             preview_enabled: !compact && Pref::Previews.enabled(),
             resolution,
             minimized: policy.minimized,
+            away: policy.away,
             screens: frames,
             filter,
             front,

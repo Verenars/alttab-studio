@@ -1,9 +1,9 @@
 //! Whole-application actions are separate from window-specific AX requests.
 use super::dialogs;
-use objc2::MainThreadMarker;
+use objc2::{MainThreadMarker, rc::Retained};
 use objc2_app_kit::{
-    NSAlert, NSAlertSecondButtonReturn, NSAlertStyle, NSApplication, NSApplicationActivationPolicy,
-    NSRunningApplication,
+    NSAlert, NSAlertSecondButtonReturn, NSAlertStyle, NSApplicationActivationOptions,
+    NSApplicationActivationPolicy, NSRunningApplication,
 };
 use objc2_foundation::{NSComparisonResult, NSString, ns_string};
 
@@ -13,7 +13,7 @@ pub(crate) fn can_quit_pid(pid: i32) -> bool {
             .is_some_and(|app| !app.isTerminated() && can_quit(&app))
 }
 
-fn can_quit(app: &NSRunningApplication) -> bool {
+pub(crate) fn can_quit(app: &NSRunningApplication) -> bool {
     quit_allowed(app.activationPolicy(), app.bundleIdentifier().as_deref())
 }
 
@@ -26,33 +26,35 @@ fn quit_allowed(policy: NSApplicationActivationPolicy, bundle: Option<&NSString>
         })
 }
 
-pub(crate) fn toggle_hidden(mtm: MainThreadMarker, app: &NSRunningApplication) {
-    if app.isHidden() {
-        let shown = app.unhide();
-        let activated =
-            app.activateWithOptions(objc2_app_kit::NSApplicationActivationOptions::empty());
-        if !shown && !activated {
-            dialogs::alert(
-                mtm,
-                "Uygulama gösterilemedi",
-                "macOS uygulamayı öne getiremedi.",
-            );
-        }
-    } else if !app.hide() {
+pub(crate) fn show(mtm: MainThreadMarker, app: &NSRunningApplication) {
+    let shown = app.unhide();
+    let activated = app.activateWithOptions(NSApplicationActivationOptions::empty());
+    if !shown && !activated {
         dialogs::alert(
             mtm,
-            "Uygulama gizlenemedi",
-            "macOS bu uygulamayı gizleyemedi.",
+            "Uygulama gösterilemedi",
+            "macOS uygulamayı öne getiremedi.",
         );
     }
 }
 
-fn question(
-    mtm: MainThreadMarker,
-    title: &str,
-    detail: &str,
-    choice: &str,
-) -> objc2::rc::Retained<NSAlert> {
+pub(crate) fn refuse_quit(mtm: MainThreadMarker) {
+    dialogs::alert(
+        mtm,
+        "Bu uygulamadan çıkılamıyor",
+        "Finder ve arka plan işlemleri için çıkış işlemi kullanılamaz.",
+    );
+}
+
+pub(crate) fn report_refusal(mtm: MainThreadMarker) {
+    dialogs::alert(
+        mtm,
+        "Uygulamadan çıkılamadı",
+        "macOS çıkış isteğini kabul etmedi.",
+    );
+}
+
+fn question(mtm: MainThreadMarker, title: &str, detail: &str, choice: &str) -> Retained<NSAlert> {
     let alert = NSAlert::new(mtm);
     alert.setAlertStyle(NSAlertStyle::Warning);
     alert.setMessageText(&NSString::from_str(title));
@@ -64,49 +66,30 @@ fn question(
     alert
 }
 
-/// The retained process object fixes the target across the force-quit
-/// confirmation, even if a PID is subsequently reused. Never escalate on failure.
-pub(crate) fn request_quit(
+/// The retained process object fixes the target across the confirmation, even
+/// if a PID is subsequently reused. A normal quit never escalates to this.
+pub(crate) fn confirm_force_quit(
     mtm: MainThreadMarker,
-    app: &NSRunningApplication,
+    app: Retained<NSRunningApplication>,
     name: &str,
-    force: bool,
 ) {
     if app.isTerminated() {
         return;
     }
-    if !can_quit(app) {
-        dialogs::alert(
-            mtm,
-            "Bu uygulamadan çıkılamıyor",
-            "Finder ve arka plan işlemleri için çıkış işlemi kullanılamaz.",
-        );
-        return;
+    if !can_quit(&app) {
+        return refuse_quit(mtm);
     }
-    let accepted = if force {
-        NSApplication::sharedApplication(mtm).activate();
-        let confirm = question(
-            mtm,
-            &format!("{name} zorla kapatılsın mı?"),
-            "Kaydedilmemiş değişiklikler kaybolabilir. Bu işlemi yalnızca uygulama yanıt vermiyorsa kullanın.",
-            "Zorla Çık",
-        );
-        if confirm.runModal() != NSAlertSecondButtonReturn {
-            return;
+    let confirm = question(
+        mtm,
+        &format!("{name} zorla kapatılsın mı?"),
+        "Kaydedilmemiş değişiklikler kaybolabilir. Bu işlemi yalnızca uygulama yanıt vermiyorsa kullanın.",
+        "Zorla Çık",
+    );
+    dialogs::present(mtm, confirm, move |response| {
+        if response == NSAlertSecondButtonReturn && !app.isTerminated() && !app.forceTerminate() {
+            report_refusal(mtm);
         }
-        app.isTerminated() || app.forceTerminate()
-    } else {
-        // Ask the target to perform its standard macOS Quit command, including
-        // that app's own save and cancellation dialogs.
-        app.terminate()
-    };
-    if !accepted {
-        dialogs::alert(
-            mtm,
-            "Uygulamadan çıkılamadı",
-            "macOS çıkış isteğini kabul etmedi.",
-        );
-    }
+    });
 }
 
 #[cfg(test)]

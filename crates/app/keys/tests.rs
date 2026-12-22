@@ -61,9 +61,9 @@ fn option_actions_preserve_dead_keys_unicode_and_command_shortcuts() {
 fn navigation_repeats_with_or_without_option() {
     for flags in [Flags::empty(), Flags::Option] {
         for (code, expected) in [
-            (0x30, Key::Next(1)),
-            (0x7b, Key::Next(-1)),
-            (0x7c, Key::Next(1)),
+            (0x30, Key::Glide(1)),
+            (0x7b, Key::Glide(-1)),
+            (0x7c, Key::Glide(1)),
             (0x7d, Key::Row(1)),
             (0x7e, Key::Row(-1)),
             (0x73, Key::First),
@@ -74,10 +74,16 @@ fn navigation_repeats_with_or_without_option() {
         ] {
             assert_eq!(interpret(code, flags, "", false, false, true), expected);
         }
-        assert_eq!(
-            interpret(0x30, flags | Flags::Shift, "", true, false, false),
-            Key::Next(-1)
-        );
+        for (code, extra, step) in [
+            (0x30, Flags::empty(), 1),
+            (0x30, Flags::Shift, -1),
+            (0x7b, Flags::empty(), -1),
+            (0x7c, Flags::empty(), 1),
+        ] {
+            let press = |repeat| interpret(code, flags | extra, "", true, false, repeat);
+            assert_eq!(press(false), Key::Next(step));
+            assert_eq!(press(true), Key::Glide(step));
+        }
     }
 }
 

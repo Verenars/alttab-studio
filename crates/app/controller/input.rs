@@ -12,33 +12,44 @@ use objc2_app_kit::{NSEvent, NSEventModifierFlags as Flags, NSEventType};
 use std::ops::Range;
 
 pub(crate) fn input(event: &NSEvent) {
-    update(|app| app.handle(event));
+    let choice = match event.r#type() {
+        NSEventType::RightMouseDown => update(|app| app.right_click(event)),
+        NSEventType::LeftMouseDown if event.modifierFlags().contains(Flags::Control) => {
+            update(|app| app.right_click(event))
+        }
+        _ => return update(|app| app.handle(event)),
+    };
+    // The menu runs its own event loop. Leave the controller free for previews
+    // and window information that arrive in the meantime.
+    if let Some(choice) = choice {
+        choice.run(event);
+    }
 }
 
 impl Controller {
     fn handle(&mut self, event: &NSEvent) {
-        let Some(session) = &self.active else {
+        let Some(session) = &mut self.active else {
             return;
         };
         let flags = event.modifierFlags();
         match event.r#type() {
             NSEventType::FlagsChanged => {
-                if session.holding && !flags.contains(Flags::Option) {
-                    self.finish(Some(Action::Raise));
+                if !flags.contains(Flags::Option) {
+                    self.release();
                 }
             }
-            NSEventType::RightMouseDown => self.context_menu(event),
-            NSEventType::LeftMouseDown if flags.contains(Flags::Control) => {
-                self.context_menu(event)
+            NSEventType::LeftMouseDown => {
+                if session.accepts_press(event.clickCount()) {
+                    self.point(event.locationInWindow(), true);
+                }
             }
-            NSEventType::LeftMouseDown => self.point(event.locationInWindow(), true),
             NSEventType::MouseMoved => self.point(event.locationInWindow(), false),
             NSEventType::ScrollWheel => self.scroll(event),
             NSEventType::KeyDown => {
                 let chars = event
                     .charactersIgnoringModifiers()
                     .map_or_else(String::new, |s| s.to_string());
-                let searching = session.searching || !session.deck.query().is_empty();
+                let (holding, searching) = (session.holding, session.in_search());
                 let repeat = event.isARepeat();
                 let key = keys::interpret(
                     event.keyCode(),
@@ -49,11 +60,7 @@ impl Controller {
                     repeat,
                 );
                 self.key(keys::active_shortcut(
-                    key,
-                    flags,
-                    session.holding,
-                    searching,
-                    repeat,
+                    key, flags, holding, searching, repeat,
                 ));
             }
             _ => {}
@@ -72,6 +79,8 @@ impl Controller {
         }
         match key {
             Key::Cancel => self.finish(None),
+            // Keep a query without results so that it can be corrected.
+            Key::Select if session.deck.current().is_none() && session.in_search() => {}
             Key::Select => self.finish(Some(Action::Raise)),
             Key::Help => {
                 self.finish(None);
@@ -92,6 +101,10 @@ impl Controller {
             }
             Key::Next(delta) => {
                 session.deck.advance(delta);
+                self.refresh_selection();
+            }
+            Key::Glide(direction) => {
+                session.deck.nudge(direction);
                 self.refresh_selection();
             }
             Key::Row(direction) => {
@@ -118,8 +131,8 @@ impl Controller {
 
     /// If the page is unchanged, redraw only the old and new selection rings.
     pub(super) fn refresh_selection(&mut self) {
-        if let Some(session) = &self.active
-            && !self.panel.select(session.deck.cursor())
+        if let Some(position) = self.active.as_ref().and_then(|s| s.deck.selected())
+            && !self.panel.select(position)
         {
             self.render();
         }

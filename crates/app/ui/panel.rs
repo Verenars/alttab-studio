@@ -11,7 +11,7 @@ use alttab_macos::preferences::OptionKey;
 use native::{Canvas, Drawing, SwitchPanel, outline};
 use objc2::{DefinedClass, MainThreadOnly, rc::Retained};
 use objc2_app_kit::{NSImage, NSScreen, NSView, NSWorkspace};
-use objc2_foundation::{MainThreadMarker, NSRect};
+use objc2_foundation::{MainThreadMarker, NSPoint, NSRect};
 
 fn solid_background() -> bool {
     OptionKey::Opaque.enabled()
@@ -113,32 +113,26 @@ impl Panel {
             return false;
         }
         let slot = index % page.grid.capacity;
-        let Some(Drawing {
-            grid,
-            count,
-            selected: old,
-            opaque,
-        }) = self.canvas.ivars().get()
-        else {
+        let Some(drawing) = self.canvas.ivars().get() else {
             return false;
         };
-        if slot >= count || old >= count {
+        if slot >= drawing.count {
             return false;
         }
-        if slot != old {
+        if drawing.selected != Some(slot) {
             page.index = index;
-            if grid.compact || page.searching || page.total > grid.capacity {
-                self.controls.captions(page, slot);
+            let resumed = !std::mem::replace(&mut page.highlighted, true);
+            let Drawing { grid, count, .. } = drawing;
+            if resumed || grid.compact || page.searching || page.total > grid.capacity {
+                self.controls.captions(page);
             }
             self.canvas.ivars().set(Some(Drawing {
-                grid,
-                count,
-                selected: slot,
-                opaque,
+                selected: Some(slot),
+                ..drawing
             }));
-            for index in [old, slot] {
+            for slot in drawing.selected.into_iter().chain([slot]) {
                 self.canvas
-                    .setNeedsDisplayInRect(outline(grid.card(index, count)));
+                    .setNeedsDisplayInRect(outline(grid.card(slot, count)));
             }
         }
         true
@@ -168,7 +162,7 @@ impl Panel {
         self.canvas.ivars().set(Some(Drawing {
             grid,
             count: page.cards.len(),
-            selected: page.index % grid.capacity,
+            selected: page.selected_slot(),
             opaque: self.opaque,
         }));
         self.visible_page = Some(page);
@@ -214,8 +208,13 @@ impl Panel {
         self.controls.preview(slot, area, image);
     }
 
-    pub(crate) fn pointer(&self) -> objc2_foundation::NSPoint {
+    pub(crate) fn pointer(&self) -> NSPoint {
         self.window.mouseLocationOutsideOfEventStream()
+    }
+
+    /// Convert a point on the screen like those of mouse events.
+    pub(crate) fn locate(&self, point: NSPoint) -> NSPoint {
+        self.window.convertPointFromScreen(point)
     }
 
     pub(crate) fn hide(&mut self) {

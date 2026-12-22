@@ -2,7 +2,7 @@
 //! keyboard cursor are independent, so a hover never commits a keyboard choice.
 use super::layout::rect;
 use crate::{controller, keys::Key};
-use alttab_core::Entry;
+use alttab_core::{Entry, State};
 use objc2::{MainThreadOnly, define_class, msg_send, rc::Retained, sel};
 use objc2_app_kit::{
     NSButton, NSCellImagePosition, NSColor, NSFocusRingType, NSImage, NSImageSymbolConfiguration,
@@ -37,7 +37,7 @@ pub(crate) struct Selection {
     pub(crate) index: usize,
     pid: i32,
     id: u32,
-    minimized: bool,
+    state: State,
 }
 
 impl Selection {
@@ -46,8 +46,12 @@ impl Selection {
             index,
             pid: entry.window.pid,
             id: entry.window.id,
-            minimized: entry.minimized,
+            state: entry.state,
         }
+    }
+
+    fn minimized(self) -> bool {
+        self.state == State::Minimized
     }
 }
 
@@ -65,7 +69,7 @@ impl Row {
         match key {
             Key::Quit => self.can_quit,
             Key::Close | Key::Minimize => self.window,
-            Key::FullScreen => self.window && !self.selection.minimized,
+            Key::FullScreen => self.window && !self.selection.minimized(),
             _ => false,
         }
     }
@@ -219,13 +223,13 @@ impl Toolbar {
                 && visible
             {
                 let restore_changed =
-                    *key == Key::Minimize && self.restore_icon != row.selection.minimized;
+                    *key == Key::Minimize && self.restore_icon != row.selection.minimized();
                 if restore_changed {
-                    self.restore_icon = row.selection.minimized;
+                    self.restore_icon = row.selection.minimized();
                     configure(button, key, self.restore_icon);
                 }
                 if restore_changed || self.hints[i] != Some(row.shortcuts) {
-                    let title = title(key, row.selection.minimized);
+                    let title = title(key, row.selection.minimized());
                     let shortcuts = row.shortcuts.hint(key);
                     button.setToolTip(Some(&NSString::from_str(&format!(
                         "{title}    {shortcuts}"

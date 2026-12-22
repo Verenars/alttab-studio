@@ -8,6 +8,8 @@ mod carbon;
 
 use carbon::{Key, Listener, Target};
 use objc2::MainThreadMarker;
+use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
+use objc2_foundation::{NSPoint, ns_string};
 use std::cell::Cell;
 
 // HIToolbox/Events.h: use physical key codes, independent of the input source.
@@ -20,7 +22,18 @@ const SIGNATURE: u32 = u32::from_be_bytes(*b"AtRS");
 // No borrowed Rust data crosses the callback boundary. Copy the function
 // pointer before dispatch so the callback can even drop its own registration.
 thread_local! {
-    static HANDLER: Cell<Option<fn(i32)>> = const { Cell::new(None) };
+    static HANDLER: Cell<Option<fn(Event)>> = const { Cell::new(None) };
+}
+
+/// What happened to a registered shortcut. Holding its key down produces one
+/// press and, much later, one release.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Event {
+    /// ±1 switches between all windows, ±2 within the current application.
+    /// Shift reverses the direction.
+    Pressed(i32),
+    /// The key went up. The modifiers may still be held.
+    Released,
 }
 
 /// Keep this guard alive while switching is enabled. The opaque references
@@ -37,8 +50,7 @@ pub struct HotKeys {
 
 /// Register Option+Tab and its shifted variant. The caller enables the
 /// same-app shortcuts separately, after checking application permissions.
-/// Delivers ±1 for all windows and ±2 for the current app. Shift reverses.
-pub fn register(handler: fn(i32)) -> Result<HotKeys, String> {
+pub fn register(handler: fn(Event)) -> Result<HotKeys, String> {
     let main = MainThreadMarker::new().ok_or("Kısayollar ana iş parçacığında kaydedilmelidir.")?;
     if HANDLER.get().is_some() {
         return Err("Kısayollar zaten kayıtlı.".into());
@@ -55,6 +67,32 @@ pub fn register(handler: fn(i32)) -> Result<HotKeys, String> {
         tab,
         same_app: None,
     })
+}
+
+/// What the same-application key types in the current input source. The grave
+/// accent of a US layout is `<` on Turkish Q, `^` on German and `²` on French.
+pub fn same_app_key(_: MainThreadMarker) -> String {
+    NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+        NSEventType::KeyDown,
+        NSPoint::ZERO,
+        NSEventModifierFlags::empty(),
+        0.,
+        0,
+        None,
+        ns_string!(""),
+        ns_string!(""),
+        false,
+        GRAVE as u16,
+    )
+    .and_then(|event| event.charactersByApplyingModifiers(NSEventModifierFlags::empty()))
+    .map(|text| text.to_string())
+    .filter(|text| printable(text))
+    .unwrap_or_else(|| "`".into())
+}
+
+/// A dead key types nothing by itself. Never show an invisible label.
+fn printable(text: &str) -> bool {
+    !text.trim().is_empty() && !text.chars().any(char::is_control)
 }
 
 impl HotKeys {
@@ -140,6 +178,16 @@ mod tests {
             .direction(),
             None
         );
+    }
+
+    #[test]
+    fn dead_and_control_keys_fall_back_to_a_visible_label() {
+        for text in ["<", "`", "§", "²"] {
+            assert!(printable(text));
+        }
+        for text in ["", " ", "\t", "\u{10}", "\u{1b}"] {
+            assert!(!printable(text));
+        }
     }
 
     #[test]

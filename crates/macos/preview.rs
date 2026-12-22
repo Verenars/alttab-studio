@@ -7,6 +7,7 @@ mod resolution;
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use dispatch2::{DispatchQoS, DispatchQueue, GlobalQueueIdentifier};
 use objc2_core_foundation::CFRetained;
@@ -16,7 +17,20 @@ pub use resolution::Resolution;
 
 const MAX_IN_FLIGHT: usize = 2;
 
+/// macOS answers within a fraction of a second. After this long an answer is
+/// lost, and its slot must not stay taken until the next launch.
+const LEASE: Duration = Duration::from_secs(5);
+
 type OnImage = fn(u64, u32, CFRetained<CGImage>);
+
+/// Which windows a request may name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// Windows on screen only, which keeps the list from macOS short.
+    OnScreen,
+    /// Also windows on desktops that are not showing.
+    AllDesktops,
+}
 
 #[derive(Clone, Copy)]
 struct Batch {
@@ -24,6 +38,7 @@ struct Batch {
     generation: u64,
     on_image: OnImage,
     resolution: Resolution,
+    scope: Scope,
 }
 
 impl Batch {
@@ -44,12 +59,28 @@ struct Job {
     size: (usize, usize),
 }
 
+/// A system request that macOS has not answered yet.
+#[derive(Clone, Copy)]
+struct Slot {
+    ticket: u64,
+    since: Instant,
+}
+
+impl Slot {
+    fn is_taken(&self, now: Instant) -> bool {
+        now.duration_since(self.since) < LEASE
+    }
+}
+
 struct Queue<T> {
-    discovering: Option<u64>,
+    /// The ticket is the epoch of the batch.
+    discovering: Option<Slot>,
     waiting: Option<Discovery>,
     pending: VecDeque<T>,
     restricted_to: Option<Vec<u32>>,
-    active: usize,
+    active: Vec<Slot>,
+    /// Images requested so far.
+    tickets: u64,
 }
 
 struct Scheduler<T> {
@@ -66,7 +97,8 @@ impl<T> Scheduler<T> {
                 waiting: None,
                 pending: VecDeque::new(),
                 restricted_to: None,
-                active: 0,
+                active: Vec::new(),
+                tickets: 0,
             }),
         }
     }
@@ -96,7 +128,9 @@ impl<T> Scheduler<T> {
         generation: u64,
         ids: Vec<u32>,
         resolution: Resolution,
+        scope: Scope,
         on_image: OnImage,
+        now: Instant,
     ) -> Option<Discovery> {
         let mut queue = self.queue.lock().ok()?;
         let epoch = self.invalidate(&mut queue);
@@ -109,14 +143,18 @@ impl<T> Scheduler<T> {
                 generation,
                 on_image,
                 resolution,
+                scope,
             },
             ids,
         };
-        if queue.discovering.is_some() {
+        if queue.discovering.is_some_and(|slot| slot.is_taken(now)) {
             queue.waiting = Some(request);
             return None;
         }
-        queue.discovering = Some(epoch);
+        queue.discovering = Some(Slot {
+            ticket: epoch,
+            since: now,
+        });
         Some(request)
     }
 
@@ -127,16 +165,19 @@ impl<T> Scheduler<T> {
 
     /// A stale discovery must release its own slot, never a newer one.
     /// Claim the latest replacement under the same lock before dispatching it.
-    fn complete(&self, batch: Batch, jobs: VecDeque<T>) -> Option<Discovery> {
+    fn complete(&self, batch: Batch, jobs: VecDeque<T>, now: Instant) -> Option<Discovery> {
         let mut queue = self.queue.lock().ok()?;
-        if queue.discovering != Some(batch.epoch) {
+        if queue.discovering.map(|slot| slot.ticket) != Some(batch.epoch) {
             return None;
         }
         if self.current(batch) {
             queue.pending = jobs;
         }
         let next = queue.waiting.take();
-        queue.discovering = next.as_ref().map(|request| request.batch.epoch);
+        queue.discovering = next.as_ref().map(|request| Slot {
+            ticket: request.batch.epoch,
+            since: now,
+        });
         next
     }
 
@@ -151,9 +192,11 @@ impl<T> Scheduler<T> {
         }
     }
 
-    fn take_next(&self, id: impl Fn(&T) -> u32) -> Option<T> {
+    /// The next job and a ticket for [`Self::finished`].
+    fn take_next(&self, id: impl Fn(&T) -> u32, now: Instant) -> Option<(T, u64)> {
         let mut queue = self.queue.lock().ok()?;
-        if queue.active >= MAX_IN_FLIGHT {
+        queue.active.retain(|slot| slot.is_taken(now));
+        if queue.active.len() >= MAX_IN_FLIGHT {
             return None;
         }
         while let Some(job) = queue.pending.pop_front() {
@@ -162,16 +205,18 @@ impl<T> Scheduler<T> {
                 .as_ref()
                 .is_none_or(|ids| ids.contains(&id(&job)))
             {
-                queue.active += 1;
-                return Some(job);
+                queue.tickets = queue.tickets.wrapping_add(1);
+                let ticket = queue.tickets;
+                queue.active.push(Slot { ticket, since: now });
+                return Some((job, ticket));
             }
         }
         None
     }
 
-    fn finished(&self) {
+    fn finished(&self, ticket: u64) {
         if let Ok(mut queue) = self.queue.lock() {
-            queue.active = queue.active.saturating_sub(1);
+            queue.active.retain(|slot| slot.ticket != ticket);
         }
     }
 }
@@ -182,8 +227,15 @@ static SCHEDULER: Scheduler<Job> = Scheduler::new();
 /// Call on the main thread. Only the given IDs are eligible, in caller order.
 /// While discovery is busy, keep only the most recent page. Missing, protected
 /// or inaccessible windows keep their existing icon.
-pub fn request(generation: u64, ids: Vec<u32>, resolution: Resolution, on_image: OnImage) {
-    if let Some(next) = SCHEDULER.request(generation, ids, resolution, on_image) {
+pub fn request(
+    generation: u64,
+    ids: Vec<u32>,
+    resolution: Resolution,
+    scope: Scope,
+    on_image: OnImage,
+) {
+    let now = Instant::now();
+    if let Some(next) = SCHEDULER.request(generation, ids, resolution, scope, on_image, now) {
         start_discovery(next);
     }
 }
@@ -213,23 +265,23 @@ fn start_discovery(Discovery { batch, ids }: Discovery) {
 }
 
 fn discovery_finished(batch: Batch, jobs: VecDeque<Job>) {
-    if let Some(next) = SCHEDULER.complete(batch, jobs) {
+    if let Some(next) = SCHEDULER.complete(batch, jobs, Instant::now()) {
         start_discovery(next);
     }
     pump();
 }
 
-fn finished() {
-    SCHEDULER.finished();
+fn finished(ticket: u64) {
+    SCHEDULER.finished(ticket);
 }
 
 fn pump() {
-    while let Some(job) = SCHEDULER.take_next(|job| job.id) {
+    while let Some((job, ticket)) = SCHEDULER.take_next(|job| job.id, Instant::now()) {
         // Never hold the queue lock while calling ScreenCaptureKit.
         if job.batch.current() {
-            capture::submit(job);
+            capture::submit(job, ticket);
         } else {
-            finished();
+            finished(ticket);
         }
     }
 }

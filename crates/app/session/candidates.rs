@@ -1,5 +1,5 @@
 //! Decide what belongs in a switch independently of panel focus and drawing.
-use alttab_core::{Entry, Window};
+use alttab_core::{Entry, State, Window};
 use alttab_macos::catalog::RegularApp;
 use alttab_macos::{permissions::Scope, preferences::OptionKey as Pref};
 use std::collections::{HashMap, HashSet};
@@ -11,6 +11,7 @@ pub(super) struct Policy {
     pub(super) current_screen: bool,
     pub(super) group: bool,
     pub(super) minimized: bool,
+    pub(super) away: bool,
     pub(super) windowless: bool,
     hidden: bool,
 }
@@ -26,6 +27,7 @@ impl Policy {
             current_screen,
             group: scope == Scope::None || (!same_app && Pref::GroupApps.enabled()),
             minimized: Pref::IncludeMinimized.enabled(),
+            away: scope != Scope::None && Pref::IncludeOtherDesktops.enabled(),
             windowless: global && Pref::IncludeWindowless.enabled(),
             hidden: global && Pref::IncludeHidden.enabled(),
         }
@@ -36,16 +38,31 @@ impl Policy {
     pub(super) fn needs_apps(&self) -> bool {
         !self.same_app
             && !self.current_screen
-            && (self.hidden || self.minimized || (self.windowless && self.scope != Scope::None))
+            && (self.hidden
+                || self.minimized
+                || self.away
+                || (self.windowless && self.scope != Scope::None))
     }
 
     fn include_placeholder(&self, hidden: bool, restricted: bool) -> bool {
         if hidden {
             self.hidden
         } else {
-            self.minimized || (self.windowless && self.scope != Scope::None && !restricted)
+            self.minimized
+                || self.away
+                || (self.windowless && self.scope != Scope::None && !restricted)
         }
     }
+}
+
+/// The window in use, if the display filter leaves it out. Another window of its
+/// application on the chosen display is not in use then. `entries` is the
+/// front-to-back snapshot.
+pub(super) fn left_out(entries: &[Entry], front: i32, screen: Option<usize>) -> Option<&Entry> {
+    entries
+        .iter()
+        .find(|entry| entry.window.pid == front && entry.state == State::Visible)
+        .filter(|entry| screen.is_some_and(|screen| screen != entry.screen))
 }
 
 pub(super) struct Candidates {
@@ -96,8 +113,9 @@ impl Candidates {
         }
     }
 
-    /// The last minimized window disappears from the visible snapshot. Keep
-    /// its owner reachable until asynchronous AX metadata supplies a document.
+    /// The snapshot has neither minimized windows nor those on a desktop that
+    /// was never visited. Keep their owners reachable until asynchronous AX
+    /// metadata supplies a document.
     pub(super) fn include_apps(
         &mut self,
         policy: &Policy,
@@ -127,8 +145,11 @@ impl Candidates {
                         bounds: [0.; 4],
                     },
                     screen: target,
-                    minimized: false,
-                    hidden,
+                    state: if hidden {
+                        State::Hidden
+                    } else {
+                        State::Windowless
+                    },
                 });
             }
         }

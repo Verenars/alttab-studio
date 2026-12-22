@@ -3,27 +3,70 @@
 use super::Deck;
 use crate::Window;
 
-/// Accept the composed and decomposed forms of Turkish letters. Finder may
+/// Compare text without case, accents or typographic punctuation. Finder may
 /// deliver decomposed file names while keyboard input is usually composed.
 fn fold_into(out: &mut String, text: &str) {
     for c in text.chars() {
         match c {
-            'I' | 'İ' | 'ı' | 'Î' | 'î' => out.push('i'),
-            'Ş' | 'ş' => out.push('s'),
-            'Ğ' | 'ğ' => out.push('g'),
-            'Ç' | 'ç' => out.push('c'),
-            'Ü' | 'ü' | 'Û' | 'û' => out.push('u'),
-            'Ö' | 'ö' => out.push('o'),
-            'Â' | 'â' => out.push('a'),
-            '\u{307}' if out.ends_with('i') => {}
-            '\u{327}' if out.ends_with(['s', 'c']) => {}
-            '\u{306}' if out.ends_with('g') => {}
-            '\u{308}' if out.ends_with(['o', 'u']) => {}
-            '\u{302}' if out.ends_with(['a', 'i', 'u']) => {}
             c if c.is_ascii() => out.push(c.to_ascii_lowercase()),
-            c => out.extend(c.to_lowercase()),
+            // Marks of a decomposed Latin letter. Other scripts keep theirs.
+            '\u{300}'..='\u{36f}' if out.ends_with(|c: char| c.is_ascii_alphabetic()) => {}
+            c => match plain(c) {
+                Some(text) => out.push_str(text),
+                None => out.extend(c.to_lowercase()),
+            },
         }
     }
+}
+
+/// What a user without the exact character on the keyboard would type.
+fn plain(c: char) -> Option<&'static str> {
+    Some(match c {
+        'À'..='Å' | 'à'..='å' | 'Ā'..='ą' | 'Ǎ' | 'ǎ' | 'Ḁ' | 'ḁ' | 'ẚ' | 'Ạ'..='ặ' => {
+            "a"
+        }
+        'Æ' | 'æ' => "ae",
+        'Ḃ'..='ḇ' => "b",
+        'Ç' | 'ç' | 'Ć'..='č' | 'Ḉ' | 'ḉ' => "c",
+        'Ð' | 'ð' | 'Ď'..='đ' | 'Ḋ'..='ḓ' => "d",
+        'È'..='Ë' | 'è'..='ë' | 'Ē'..='ě' | 'Ə' | 'ə' | 'Ḕ'..='ḝ' | 'Ẹ'..='ệ' => {
+            "e"
+        }
+        'Ḟ' | 'ḟ' => "f",
+        'Ĝ'..='ģ' | 'Ǧ' | 'ǧ' | 'Ḡ' | 'ḡ' => "g",
+        'Ĥ'..='ħ' | 'Ḣ'..='ḫ' | 'ẖ' => "h",
+        'Ì'..='Ï' | 'ì'..='ï' | 'Ĩ'..='ı' | 'Ǐ' | 'ǐ' | 'Ḭ'..='ḯ' | 'Ỉ'..='ị' => {
+            "i"
+        }
+        'Ĳ' | 'ĳ' => "ij",
+        'Ĵ' | 'ĵ' | 'ǰ' => "j",
+        'Ķ'..='ĸ' | 'Ǩ' | 'ǩ' | 'Ḱ'..='ḵ' => "k",
+        'Ĺ'..='ł' | 'Ḷ'..='ḽ' => "l",
+        'Ḿ'..='ṃ' => "m",
+        'Ñ' | 'ñ' | 'Ń'..='ŋ' | 'Ǹ' | 'ǹ' | 'Ṅ'..='ṋ' => "n",
+        'Ò'..='Ö' | 'Ø' | 'ò'..='ö' | 'ø' | 'Ō'..='ő' | 'Ơ' | 'ơ' | 'Ǒ' | 'ǒ' => "o",
+        'Ǫ'..='ǭ' | 'Ṍ'..='ṓ' | 'Ọ'..='ợ' => "o",
+        'Œ' | 'œ' => "oe",
+        'Ṕ'..='ṗ' => "p",
+        'Ŕ'..='ř' | 'Ṙ'..='ṟ' => "r",
+        'Ś'..='š' | 'ſ' | 'Ș' | 'ș' | 'Ṡ'..='ṩ' | 'ẛ' => "s",
+        'ß' | 'ẞ' => "ss",
+        'Ţ'..='ŧ' | 'Ț' | 'ț' | 'Ṫ'..='ṱ' | 'ẗ' => "t",
+        'Þ' | 'þ' => "th",
+        'Ù'..='Ü' | 'ù'..='ü' | 'Ũ'..='ų' | 'Ư' | 'ư' | 'Ǔ'..='ǜ' => "u",
+        'Ṳ'..='ṻ' | 'Ụ'..='ự' => "u",
+        'Ṽ'..='ṿ' => "v",
+        'Ŵ' | 'ŵ' | 'Ẁ'..='ẉ' | 'ẘ' => "w",
+        'Ẋ'..='ẍ' => "x",
+        'Ý' | 'ý' | 'ÿ' | 'Ŷ'..='Ÿ' | 'Ẏ' | 'ẏ' | 'ẙ' | 'Ỳ'..='ỹ' => "y",
+        'Ź'..='ž' | 'Ẑ'..='ẕ' => "z",
+        '\u{2018}' | '\u{2019}' | '\u{2bc}' => "'",
+        '\u{201c}' | '\u{201d}' => "\"",
+        '\u{2010}'..='\u{2015}' | '\u{2212}' => "-",
+        '…' => "...",
+        c if c.is_whitespace() => " ",
+        _ => return None,
+    })
 }
 
 fn index_text(out: &mut String, window: &Window) {
@@ -48,18 +91,20 @@ impl Deck {
             );
             return;
         }
-        let selected = self.matches.get(self.cursor).copied();
+        let place = self.place();
         for (line, entry) in self.search.iter_mut().zip(&self.entries) {
             if entry.window.pid == pid {
                 index_text(line, &entry.window);
             }
         }
         self.rematch(false);
-        self.cursor = 0;
-        if let Some(index) = selected
-            && let Ok(position) = self.matches.binary_search(&index)
-        {
-            self.cursor = position;
+        self.return_to(place);
+    }
+
+    /// Update the search text of one entry that was replaced.
+    pub(super) fn reindex(&mut self, index: usize) {
+        if let Some(line) = self.search.get_mut(index) {
+            index_text(line, &self.entries[index].window);
         }
     }
 
@@ -72,9 +117,10 @@ impl Deck {
         self.query = query;
         self.rematch(narrower);
         self.cursor = 0;
+        self.gap = None;
     }
 
-    fn rematch(&mut self, narrower: bool) {
+    pub(super) fn rematch(&mut self, narrower: bool) {
         let mut search = String::with_capacity(self.query.len());
         fold_into(&mut search, &self.query);
         let mut words = search.split_whitespace();

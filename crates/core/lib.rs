@@ -6,7 +6,7 @@
 //! Keep only the [`History`] between sessions.
 //!
 //! ```
-//! use alttab_core::{Deck, Entry, History, Window, prepare};
+//! use alttab_core::{Deck, Entry, History, State, Window, prepare};
 //!
 //! let mut entries: Vec<Entry> = (1..=3)
 //!     .map(|pid| Entry {
@@ -18,13 +18,12 @@
 //!             bounds: [0., 0., 800., 600.],
 //!         },
 //!         screen: 0,
-//!         minimized: false,
-//!         hidden: false,
+//!         state: State::Visible,
 //!     })
 //!     .collect();
 //! let mut history = History::default();
 //! prepare(&mut entries, 1, false, None, true);
-//! history.sort(&mut entries, 1, false);
+//! history.sort(&mut entries, 1, |_| false);
 //! let mut deck = Deck::new(entries, 1, 1);
 //! assert_eq!(deck.current().map(|e| e.window.pid), Some(2));
 //! deck.filter("editor 3".into());
@@ -38,7 +37,7 @@ mod catalog;
 mod deck;
 mod history;
 
-pub use catalog::{Entry, Window, display, prepare};
+pub use catalog::{Entry, State, Window, attachments, display, prepare, same_frame};
 pub use deck::Deck;
 pub use history::History;
 
